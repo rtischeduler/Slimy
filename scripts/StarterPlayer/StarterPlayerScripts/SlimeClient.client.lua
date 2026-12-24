@@ -54,13 +54,32 @@ local function blob(color)
 	return part
 end
 
-for biome, kinds in SlimeKinds do
-	templates[biome] = {}
-	for index, kind in kinds do
+local Variants = require(Slimes:WaitForChild("SlimeVariants"))
+
+-- Built the first time each shade is seen, then reused.
+-- spitters are a paler version; ones that lead their shots are pale pink
+local function bodyColor(kind, shade, style)
+	local color = Variants.shade(kind.color, shade)
+	if style == 1 then
+		return color:Lerp(Color3.new(1, 1, 1), 0.5)
+	elseif style == 2 then
+		return color:Lerp(Color3.fromRGB(255, 190, 200), 0.65)
+	end
+	return color
+end
+
+local function templateFor(biome, index, shade, style)
+	local kind = SlimeKinds[biome] and SlimeKinds[biome][index]
+	if not kind then
+		return nil
+	end
+	local key = biome .. index .. ":" .. shade .. ":" .. (style or 0)
+	if not templates[key] then
+		local color = bodyColor(kind, shade, style)
 		local ok, result = pcall(function()
 			local rng = Random.new(index * 131)
 			local triangles = {}
-			addBody(triangles, rng, kind.color)
+			addBody(triangles, rng, color)
 			addFace(triangles, rng)
 			accessories[kind.accessory](triangles, rng, kind.accent)
 			return (meshTemplate(triangles, true))
@@ -68,7 +87,14 @@ for biome, kinds in SlimeKinds do
 		if not ok then
 			warn("Slime mesh unavailable: " .. tostring(result))
 		end
-		templates[biome][index] = if ok then result else blob(kind.color)
+		templates[key] = if ok then result else blob(color)
+	end
+	return templates[key]
+end
+
+for biome, kinds in SlimeKinds do
+	for index in kinds do
+		templateFor(biome, index, 1)
 	end
 end
 
@@ -347,7 +373,9 @@ local function add(slime)
 	end
 	local biome = slime:GetAttribute("Biome")
 	local index = slime:GetAttribute("Kind")
-	local template = templates[biome] and templates[biome][index]
+	local shade = slime:GetAttribute("Shade") or 1
+	local style = if slime:GetAttribute("Leads") then 2 elseif slime:GetAttribute("Spitter") then 1 else 0
+	local template = templateFor(biome, index, shade, style)
 	if not template then
 		return
 	end
@@ -372,7 +400,7 @@ local function add(slime)
 		stopFollowing = stopFollowing,
 		gui = gui,
 		fill = fill,
-		color = SlimeKinds[biome][index].color,
+		color = bodyColor(kind, shade, style),
 		scale = scale,
 		baseSize = size * scale,
 		pet = pet,
@@ -595,6 +623,19 @@ RunService.RenderStepped:Connect(function(dt)
 	local now = workspace:GetServerTimeNow()
 	for slime, visual in visuals do
 		update(slime, visual, dt, clock, now, cameraPosition)
+		-- spitters swell before firing; pouncers flatten and flush red before leaping
+		if not visual.pet and not visual.gone and not slime:GetAttribute("Dead") then
+			local spit = (slime:GetAttribute("SpitAt") or 0) - now
+			if spit > 0 and spit < 0.45 then
+				visual.part.Size *= 1 + 0.3 * (1 - spit / 0.45)
+			end
+			local leap = (slime:GetAttribute("PounceAt") or 0) - now
+			if leap > 0 and leap < 0.7 then
+				local k = 1 - leap / 0.7
+				visual.part.Size *= Vector3.new(1 + 0.35 * k, 1 - 0.45 * k, 1 + 0.35 * k)
+				visual.part.Color = visual.tint:Lerp(Color3.fromRGB(255, 50, 50), k)
+			end
+		end
 	end
 	updateParticles(dt, cameraPosition)
 end)

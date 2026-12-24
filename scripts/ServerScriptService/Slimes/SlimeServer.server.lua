@@ -1,4 +1,5 @@
 local Players = game:GetService("Players")
+local Gates = require(game:GetService("ServerScriptService"):WaitForChild("Map"):WaitForChild("Gates"))
 local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
 local CoinService = require(game:GetService("ServerScriptService"):WaitForChild("Coins"):WaitForChild("CoinService"))
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,6 +13,7 @@ local Slimes = ReplicatedStorage:WaitForChild("Slimes")
 local Events = require(Map:WaitForChild("BiomeEventConfig"))
 local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
+local Variants = require(Slimes:WaitForChild("SlimeVariants"))
 
 local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
 local WeaponAnimations = require(ReplicatedStorage.Weapons:WaitForChild("WeaponAnimations"))
@@ -34,6 +36,16 @@ local WINDUP = 0.18
 local REACH_SLACK = 7
 local LATE = 0.25
 local REPORT_WINDOW = 1.5
+local SPIT_RANGE = 65
+local SPIT_SPEED = 55
+local SPIT_WINDUP = 0.45
+local SPIT_DAMAGE = 10
+local SPIT_REACH = 2.6
+local GOO_TIME = 5
+local GOO_RADIUS = 3.5
+local GOO_SLOW = 0.55
+local POUNCE_WINDUP = 0.7
+local POUNCE_TIME = 0.7
 
 local folder = Instance.new("Folder")
 folder.Name = "Slimes"
@@ -47,7 +59,18 @@ local report = Instance.new("RemoteEvent")
 report.Name = "SlimeHit"
 report.Parent = ReplicatedStorage
 
+local spitRemote = Instance.new("RemoteEvent")
+spitRemote.Name = "SlimeSpit"
+spitRemote.Parent = ReplicatedStorage
+
+local splatRemote = Instance.new("RemoteEvent")
+splatRemote.Name = "SlimeSplat"
+splatRemote.Parent = ReplicatedStorage
+
 local rng = Random.new()
+local blobs = {}
+local nextBlob = 0
+local goo = {}
 local alive = {}
 local chunks = {}
 local lastAttack = {}
@@ -109,6 +132,54 @@ local function hop(slime, from, to, delay, duration, height)
 	config:SetAttribute("HopStart", workspace:GetServerTimeNow() + delay)
 end
 
+local function makeSlime(biome, choice, size, shade, position, record)
+	local kind = SlimeKinds[biome][choice]
+	local variant = Variants[size]
+	local segment = segmentAt(position.Z)
+	local scale = kind.scale * SIZE * variant.scale * rng:NextNumber(0.85, 1.15)
+	local health = math.floor(kind.health * variant.health * Variants.healthBoost(segment))
+
+	local config = Instance.new("Configuration")
+	config.Name = "Slime"
+	config:SetAttribute("Biome", biome)
+	config:SetAttribute("Kind", choice)
+	config:SetAttribute("Size", size)
+	config:SetAttribute("Shade", shade)
+	config:SetAttribute("Scale", scale)
+	config:SetAttribute("MaxHealth", health)
+	config:SetAttribute("Health", health)
+	config:SetAttribute("Dead", false)
+
+	local slime = {
+		config = config,
+		record = record,
+		home = position,
+		radius = 2.7 * scale,
+		health = health,
+		variant = variant,
+		damage = CONTACT_DAMAGE * variant.damage * Variants.damageBoost(segment),
+		nextHop = workspace:GetServerTimeNow() + rng:NextNumber(0.5, 3),
+		lastTouch = 0,
+	}
+	if size ~= "Mini" and rng:NextNumber() < Variants.spitterChance(segment) then
+		slime.spitter = true
+		slime.nextSpit = workspace:GetServerTimeNow() + rng:NextNumber(1, 3)
+		config:SetAttribute("Spitter", true)
+		if segment >= 2 and rng:NextNumber() < 0.45 then
+			slime.leads = true
+			config:SetAttribute("Leads", true)
+		end
+	elseif size ~= "Mini" and rng:NextNumber() < Variants.pouncerChance(segment) then
+		slime.pouncer = true
+		slime.nextPounce = workspace:GetServerTimeNow() + rng:NextNumber(1, 3)
+		config:SetAttribute("Pouncer", true)
+	end
+	slime.segment = segment
+	hop(slime, position, position, -1, 0.5, 0)
+	record.count += 1
+	return slime
+end
+
 local function spawnSlime(index, record, avoid)
 	for _ = 1, 12 do
 		local z = index * Config.ChunkLength + rng:NextNumber(8, Config.ChunkLength - 8)
@@ -133,38 +204,16 @@ local function spawnSlime(index, record, avoid)
 		end
 
 		local biome = MapGenerator.biomeName(seed, z)
-		local list = SlimeKinds[biome]
-		local choice = rng:NextInteger(1, #list)
-		local kind = list[choice]
-		local scale = kind.scale * SIZE * rng:NextNumber(0.85, 1.15)
-
-		local config = Instance.new("Configuration")
-		config.Name = "Slime"
-		config:SetAttribute("Biome", biome)
-		config:SetAttribute("Kind", choice)
-		config:SetAttribute("Scale", scale)
-		config:SetAttribute("MaxHealth", kind.health)
-		config:SetAttribute("Health", kind.health)
-		config:SetAttribute("Dead", false)
-
-		local slime = {
-			config = config,
-			record = record,
-			home = position,
-			radius = 2.7 * scale,
-			health = kind.health,
-			nextHop = workspace:GetServerTimeNow() + rng:NextNumber(0.5, 3),
-			lastTouch = 0,
-		}
-		hop(slime, position, position, -1, 0.5, 0)
+		local choice = rng:NextInteger(1, #SlimeKinds[biome])
+		local size = Variants.pick(segmentAt(z), rng:NextNumber())
+		local slime = makeSlime(biome, choice, size, rng:NextInteger(1, #Variants.Shades), position, record)
 		if biome == "Snowfield" then
 			slime.side = if position.X >= center.X then 1 else -1
 			waiting[slime] = true
 		else
-			config.Parent = folder
+			slime.config.Parent = folder
 			alive[slime] = true
 		end
-		record.count += 1
 		return
 	end
 end
@@ -211,7 +260,7 @@ end
 
 local function think(slime, now, targets)
 	local from = slime.config:GetAttribute("To")
-	local best, distance = nil, SIGHT
+	local best, distance = nil, if slime.spitter then SPIT_RANGE else SIGHT
 	for _, entry in targets do
 		local d = flat(entry.root.Position - from).Magnitude
 		if d < distance and entry.root.Position.Z > SAFE_Z - 20 then
@@ -222,7 +271,11 @@ local function think(slime, now, targets)
 	local goal
 	if best then
 		local offset = flat(best.root.Position - from)
-		local step = math.min(math.max(offset.Magnitude - slime.radius * 0.5, 0), 7)
+		local step = math.min(math.max(offset.Magnitude - slime.radius * 0.5, 0), slime.variant.step)
+		if slime.spitter and offset.Magnitude < 32 then
+			-- hold its distance: back off when crowded, otherwise stay put
+			step = if offset.Magnitude < 14 then -slime.variant.step * 0.6 else 0
+		end
 		goal = from + (if offset.Magnitude > 0.1 then offset.Unit * step else Vector3.zero)
 	else
 		goal = slime.home + Vector3.new(rng:NextNumber(-6, 6), 0, rng:NextNumber(-6, 6))
@@ -237,9 +290,9 @@ local function think(slime, now, targets)
 		end
 	end
 
-	local duration = if best then 0.55 else 0.65
+	local duration = if best then slime.variant.hop else slime.variant.hop + 0.1
 	hop(slime, from, to, WINDUP, duration, if best then 3.4 else 2.4)
-	slime.nextHop = now + WINDUP + duration + (if best then rng:NextNumber(0.3, 0.6) else rng:NextNumber(1.2, 3))
+	slime.nextHop = now + WINDUP + duration + (if best then rng:NextNumber(0.3, 0.6) else rng:NextNumber(1.2, 3)) * slime.variant.rest
 end
 
 local function remove(slime)
@@ -257,7 +310,37 @@ local function kill(slime, floor, now)
 	task.delay(1.5, slime.config.Destroy, slime.config)
 end
 
+local function split(parent, floor)
+	local count = parent.variant.split
+	if count == 0 or not parent.record.model.Parent then
+		return
+	end
+	local config = parent.config
+	local biome, choice, shade = config:GetAttribute("Biome"), config:GetAttribute("Kind"), config:GetAttribute("Shade")
+	local turn = rng:NextNumber(0, math.pi * 2)
+	for index = 1, count do
+		local angle = turn + index / count * math.pi * 2
+		local spot = ground(floor.X + math.cos(angle) * 8, floor.Z + math.sin(angle) * 8)
+		if not spot or not reachable(floor, spot) then
+			spot = floor
+		end
+		local mini = makeSlime(biome, choice, "Mini", shade, floor, parent.record)
+		mini.home = spot
+		mini.nextHop = workspace:GetServerTimeNow() + 1
+		mini.lastTouch = workspace:GetServerTimeNow()
+		mini.config.Parent = folder
+		alive[mini] = true
+		task.delay(0.1, function()
+			if alive[mini] then
+				hop(mini, floor, spot, 0, 0.6, 7)
+			end
+		end)
+	end
+end
+
 local function reward(slime, floor, attacker)
+	task.defer(split, slime, floor)
+	Gates.kill(attacker, slime.home.Z)
 	local bonus = math.floor(slime.config:GetAttribute("MaxHealth") / 75)
 	CoinService.drop(attacker, floor, rng:NextInteger(1, 3) + bonus)
 end
@@ -290,7 +373,7 @@ local function damage(slime, amount, source, attacker, knock)
 
 	local away = flat(floor - source)
 	away = if away.Magnitude > 0.1 then away.Unit else Vector3.zero
-	knock = knock or 3
+	knock = (knock or 3) / Variants.weight(slime.segment, config:GetAttribute("Size"))
 	local to = floor
 	for _, share in { 1, 0.6, 0.3 } do
 		local spot = ground(floor.X + away.X * knock * share, floor.Z + away.Z * knock * share)
@@ -477,6 +560,172 @@ Players.PlayerRemoving:Connect(function(player)
 	playerSegment[player] = nil
 end)
 
+local function spit(slime, targets, now)
+	local config = slime.config
+	local origin = SlimeMotion.sample(config, now) + Vector3.new(0, slime.radius * 0.8, 0)
+	local best, nearest = nil, SPIT_RANGE
+	for _, entry in targets do
+		local distance = (entry.root.Position - origin).Magnitude
+		if distance < nearest and entry.root.Position.Z > SAFE_Z and not workspace:Raycast(origin, entry.root.Position - origin, params) then
+			best, nearest = entry, distance
+		end
+	end
+
+	if not slime.spitAt then
+		if best and now >= slime.nextSpit then
+			slime.spitAt = now + SPIT_WINDUP
+			config:SetAttribute("SpitAt", slime.spitAt)
+		end
+		return
+	end
+	if now < slime.spitAt then
+		return
+	end
+	slime.spitAt = nil
+	slime.nextSpit = now + math.max(3.4 - slime.segment * 0.2, 1.6) + rng:NextNumber(0, 0.8)
+	if not best then
+		return
+	end
+
+	-- aimed once, at where the player is now: moving dodges it
+	nextBlob += 1
+	local aim = best.root.Position
+	if slime.leads then
+		-- where they will be if they keep going
+		aim += flat(best.root.AssemblyLinearVelocity) * (nearest / SPIT_SPEED)
+		nearest = (aim - origin).Magnitude
+	end
+	local blob = {
+		id = nextBlob,
+		from = origin,
+		to = aim,
+		start = now,
+		duration = math.max(nearest / SPIT_SPEED, 0.15),
+		damage = SPIT_DAMAGE * Variants.damageBoost(slime.segment),
+		progress = 0,
+		color = Variants.shade(SlimeKinds[config:GetAttribute("Biome")][config:GetAttribute("Kind")].color, config:GetAttribute("Shade")),
+	}
+	blobs[blob] = true
+	spitRemote:FireAllClients(blob.id, blob.from, blob.to, blob.duration, blob.start, blob.color)
+end
+
+local function flyBlobs(targets, now)
+	for blob in blobs do
+		local goal = math.min((now - blob.start) / blob.duration, 1.8)
+		local previous = Variants.arc(blob.from, blob.to, blob.progress)
+		-- small steps so a fast blob cannot skip past anyone
+		local steps = math.max(math.ceil((goal - blob.progress) * blob.duration * SPIT_SPEED / 1.5), 1)
+		local from = blob.progress
+		for index = 1, steps do
+			local progress = from + (goal - from) * index / steps
+			local point = Variants.arc(blob.from, blob.to, progress)
+			local struck = nil
+			for _, entry in targets do
+				if (entry.root.Position - point).Magnitude < SPIT_REACH then
+					struck = entry
+					break
+				end
+			end
+			local wall = not struck and workspace:Raycast(previous, point - previous, params)
+			if struck then
+				AbilityCombat.hurt(struck.humanoid, blob.damage)
+			end
+			if struck or wall or progress >= 1.8 then
+				blobs[blob] = nil
+				local at = if wall then wall.Position else point
+				local floor = not struck and ground(at.X, at.Z)
+				local sticks = floor and math.abs(at.Y - floor.Y) < 8
+				if sticks then
+					table.insert(goo, { position = floor, expires = now + GOO_TIME })
+				end
+				splatRemote:FireAllClients(blob.id, at, if struck then struck.player.UserId else nil, blob.color, if sticks then GOO_TIME else nil)
+				break
+			end
+			previous = point
+		end
+		blob.progress = goal
+	end
+end
+
+local function slow(targets, now)
+	for index = #goo, 1, -1 do
+		if now >= goo[index].expires then
+			table.remove(goo, index)
+		end
+	end
+	for _, entry in targets do
+		local humanoid = entry.humanoid
+		local stuck = false
+		for _, puddle in goo do
+			local offset = entry.root.Position - puddle.position
+			if flat(offset).Magnitude < GOO_RADIUS and offset.Y < 5 then
+				stuck = true
+				break
+			end
+		end
+		local base = humanoid:GetAttribute("BaseSpeed")
+		if stuck and not base then
+			humanoid:SetAttribute("BaseSpeed", humanoid.WalkSpeed)
+			humanoid.WalkSpeed *= GOO_SLOW
+		elseif not stuck and base then
+			humanoid.WalkSpeed = base
+			humanoid:SetAttribute("BaseSpeed", nil)
+		end
+	end
+end
+
+-- crouch, then leap to where the player is heading
+local function pounce(slime, targets, now)
+	local config = slime.config
+	if slime.landing then
+		if now >= slime.landing then
+			slime.landing = nil
+			local here = config:GetAttribute("To")
+			for _, entry in targets do
+				local offset = entry.root.Position - here
+				if flat(offset).Magnitude < slime.radius + 3 and math.abs(offset.Y) < 7 then
+					slime.lastTouch = now
+					AbilityCombat.hurt(entry.humanoid, slime.damage * 1.5)
+				end
+			end
+		end
+		return
+	end
+	local from = config:GetAttribute("To")
+	if slime.crouch then
+		slime.nextHop = now + 1
+		if now < slime.crouch.at then
+			return
+		end
+		local entry = slime.crouch.entry
+		slime.crouch = nil
+		if not entry.root.Parent then
+			return
+		end
+		local goal = entry.root.Position + flat(entry.root.AssemblyLinearVelocity) * POUNCE_TIME
+		local to = ground(goal.X, goal.Z)
+		if to and flat(to - from).Magnitude < 50 then
+			hop(slime, from, to, 0, POUNCE_TIME, 11)
+			slime.landing = now + POUNCE_TIME
+			slime.nextHop = now + POUNCE_TIME + 0.6
+		end
+		return
+	end
+	if now < slime.nextPounce then
+		return
+	end
+	for _, entry in targets do
+		local distance = flat(entry.root.Position - from).Magnitude
+		if distance > 8 and distance < 36 and entry.root.Position.Z > SAFE_Z then
+			slime.crouch = { at = now + POUNCE_WINDUP, entry = entry }
+			slime.nextPounce = now + rng:NextNumber(3, 4.5)
+			slime.nextHop = now + 1
+			config:SetAttribute("PounceAt", slime.crouch.at)
+			return
+		end
+	end
+end
+
 local nextManage = 0
 local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt, burn = burn }
 
@@ -488,6 +737,9 @@ while true do
 	AbilityCombat.step(now, world)
 	BiomeEvents.step(seed, targets, now, world)
 	landslides(targets, now)
+	flyBlobs(targets, now)
+	slow(targets, now)
+	Gates.step(targets)
 
 	if now >= nextManage then
 		nextManage = now + 1
@@ -498,13 +750,19 @@ while true do
 		if now >= slime.nextHop then
 			think(slime, now, targets)
 		end
+		if slime.spitter then
+			spit(slime, targets, now)
+		end
+		if slime.pouncer then
+			pounce(slime, targets, now)
+		end
 		local position = SlimeMotion.sample(slime.config, now)
 		if now - slime.lastTouch >= CONTACT_COOLDOWN then
 			for _, entry in targets do
 				local offset = entry.root.Position - position
 				if flat(offset).Magnitude < slime.radius + 1.2 and math.abs(offset.Y) < 5 then
 					slime.lastTouch = now
-					AbilityCombat.hurt(entry.humanoid, CONTACT_DAMAGE)
+					AbilityCombat.hurt(entry.humanoid, slime.damage)
 				end
 			end
 		end

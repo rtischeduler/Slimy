@@ -17,7 +17,7 @@ local function preset(data)
 			Color = data.air,
 			Decay = data.decay,
 			Glare = data.glare,
-			Haze = data.haze,
+			Haze = data.haze * 0.4,
 		},
 		ColorCorrectionEffect = {
 			TintColor = data.tint,

@@ -67,9 +67,35 @@ function ProgressStore.furthest(player)
 	return if session and session.ready then session.furthest else nil
 end
 
+-- lowers saved progress; normal saves only ever raise it
+function ProgressStore.setBack(player, distance)
+	local session = sessions[player]
+	if not session or not session.ready then
+		return
+	end
+	session.furthest = distance
+	session.written = distance
+	player:SetAttribute("Furthest", distance)
+	player:SetAttribute("SavedDistance", distance)
+	if store then
+		task.spawn(function()
+			local ok, message = pcall(function()
+				store:UpdateAsync(session.key, function()
+					return distance
+				end)
+			end)
+			if not ok then
+				warn("Progress set back failed: " .. tostring(message))
+			end
+		end)
+	end
+end
+
 function ProgressStore.reach(player, z)
 	local session = sessions[player]
 	local distance = math.floor(z)
+	-- never save progress past a gate that is still shut
+	distance = math.min(distance, player:GetAttribute("GateLimit") or distance)
 	if not session or not session.ready or distance <= session.furthest then
 		return
 	end

@@ -1983,13 +1983,32 @@ local function blob(color)
 	return part
 end
 
-for biome, kinds in SlimeKinds do
-	templates[biome] = {}
-	for index, kind in kinds do
+local Variants = require(Slimes:WaitForChild("SlimeVariants"))
+
+-- Built the first time each shade is seen, then reused.
+-- spitters are a paler version; ones that lead their shots are pale pink
+local function bodyColor(kind, shade, style)
+	local color = Variants.shade(kind.color, shade)
+	if style == 1 then
+		return color:Lerp(Color3.new(1, 1, 1), 0.5)
+	elseif style == 2 then
+		return color:Lerp(Color3.fromRGB(255, 190, 200), 0.65)
+	end
+	return color
+end
+
+local function templateFor(biome, index, shade, style)
+	local kind = SlimeKinds[biome] and SlimeKinds[biome][index]
+	if not kind then
+		return nil
+	end
+	local key = biome .. index .. ":" .. shade .. ":" .. (style or 0)
+	if not templates[key] then
+		local color = bodyColor(kind, shade, style)
 		local ok, result = pcall(function()
 			local rng = Random.new(index * 131)
 			local triangles = {}
-			addBody(triangles, rng, kind.color)
+			addBody(triangles, rng, color)
 			addFace(triangles, rng)
 			accessories[kind.accessory](triangles, rng, kind.accent)
 			return (meshTemplate(triangles, true))
@@ -1997,7 +2016,14 @@ for biome, kinds in SlimeKinds do
 		if not ok then
 			warn("Slime mesh unavailable: " .. tostring(result))
 		end
-		templates[biome][index] = if ok then result else blob(kind.color)
+		templates[key] = if ok then result else blob(color)
+	end
+	return templates[key]
+end
+
+for biome, kinds in SlimeKinds do
+	for index in kinds do
+		templateFor(biome, index, 1)
 	end
 end
 
@@ -2276,7 +2302,9 @@ local function add(slime)
 	end
 	local biome = slime:GetAttribute("Biome")
 	local index = slime:GetAttribute("Kind")
-	local template = templates[biome] and templates[biome][index]
+	local shade = slime:GetAttribute("Shade") or 1
+	local style = if slime:GetAttribute("Leads") then 2 elseif slime:GetAttribute("Spitter") then 1 else 0
+	local template = templateFor(biome, index, shade, style)
 	if not template then
 		return
 	end
@@ -2301,7 +2329,7 @@ local function add(slime)
 		stopFollowing = stopFollowing,
 		gui = gui,
 		fill = fill,
-		color = SlimeKinds[biome][index].color,
+		color = bodyColor(kind, shade, style),
 		scale = scale,
 		baseSize = size * scale,
 		pet = pet,
@@ -2524,6 +2552,19 @@ RunService.RenderStepped:Connect(function(dt)
 	local now = workspace:GetServerTimeNow()
 	for slime, visual in visuals do
 		update(slime, visual, dt, clock, now, cameraPosition)
+		-- spitters swell before firing; pouncers flatten and flush red before leaping
+		if not visual.pet and not visual.gone and not slime:GetAttribute("Dead") then
+			local spit = (slime:GetAttribute("SpitAt") or 0) - now
+			if spit > 0 and spit < 0.45 then
+				visual.part.Size *= 1 + 0.3 * (1 - spit / 0.45)
+			end
+			local leap = (slime:GetAttribute("PounceAt") or 0) - now
+			if leap > 0 and leap < 0.7 then
+				local k = 1 - leap / 0.7
+				visual.part.Size *= Vector3.new(1 + 0.35 * k, 1 - 0.45 * k, 1 + 0.35 * k)
+				visual.part.Color = visual.tint:Lerp(Color3.fromRGB(255, 50, 50), k)
+			end
+		end
 	end
 	updateParticles(dt, cameraPosition)
 end)
@@ -2719,6 +2760,32 @@ local targets = {
 	SunRaysEffect = effect("SunRaysEffect"),
 }
 
+local skyModule = Map:WaitForChild("SkyboxIds", 10)
+local skies = if skyModule then require(skyModule) else {}
+local sky = effect("Sky")
+
+local function setSky(biome)
+	local faces = skies[biome]
+	if not faces then
+		return
+	end
+	sky.SkyboxOrientation = Vector3.zero
+	sky.StarCount = 0
+	for face, id in faces do
+		sky["Skybox" .. face] = "rbxassetid://" .. id
+	end
+end
+
+task.spawn(function()
+	local images = {}
+	for _, faces in skies do
+		for _, id in faces do
+			table.insert(images, "rbxassetid://" .. id)
+		end
+	end
+	game:GetService("ContentProvider"):PreloadAsync(images)
+end)
+
 local function apply(preset, instant)
 	for key, goal in preset do
 		local instance = targets[key]
@@ -2750,6 +2817,16 @@ while true do
 		local biome = MapGenerator.biomeName(seed, point.Z)
 		if biome ~= current then
 			apply(BiomeLighting[biome], current == nil)
+			if current == nil then
+				setSky(biome)
+			else
+				-- swap halfway through the lighting tween
+				task.delay(TRANSITION.Time / 2, function()
+					if current == biome then
+						setSky(biome)
+					end
+				end)
+			end
 			current = biome
 		end
 	end
@@ -6844,8 +6921,388 @@ end
           <UniqueId name="UniqueId">4d390e50d98f3a79cb1be51700000001</UniqueId>
         </Properties>
       </Item>
+      <Item class="LocalScript" referent="48">
+        <Properties>
+          <string name="Name">DeathScreenClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[-- A black screen drops in on death and leaves downward once the respawn is ready.
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local TIMEOUT = 15 -- never leave the screen black forever
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "DeathScreen"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ScreenInsets = Enum.ScreenInsets.None
+gui.DisplayOrder = 1000
+gui.Enabled = false
+
+local cover = Instance.new("Frame")
+cover.BackgroundColor3 = Color3.new(0, 0, 0)
+cover.BorderSizePixel = 0
+cover.Size = UDim2.fromScale(1, 1)
+cover.Position = UDim2.fromScale(0, -1)
+cover.Active = true
+cover.Parent = gui
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local turn = 0
+local tween = nil
+
+local function slide(y, duration, direction)
+	if tween then
+		tween:Cancel()
+	end
+	tween = TweenService:Create(cover, TweenInfo.new(duration, Enum.EasingStyle.Quart, direction), { Position = UDim2.fromScale(0, y) })
+	tween:Play()
+	return tween
+end
+
+local function ready(character)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root or not character:GetAttribute("Placed") or not game:IsLoaded() or player.GameplayPaused then
+		return false
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	if not workspace:Raycast(root.Position, Vector3.new(0, -60, 0), params) then
+		return false
+	end
+	if player:GetAttribute("Pet") then
+		local pets = workspace:FindFirstChild("Pets")
+		for _, pet in if pets then pets:GetChildren() else {} do
+			-- the new pet arrives at full health, the old one is removed first
+			if pet:GetAttribute("Owner") == player.UserId and not pet:GetAttribute("Dead") then
+				return true
+			end
+		end
+		return false
+	end
+	return true
+end
+
+local function cameIn()
+	turn += 1
+	if not gui.Enabled then
+		cover.Position = UDim2.fromScale(0, -1)
+		gui.Enabled = true
+	end
+	slide(0, 0.45, Enum.EasingDirection.Out)
+end
+
+local function leave(character)
+	local mine = turn
+	if not gui.Enabled then
+		return
+	end
+	local deadline = os.clock() + TIMEOUT
+	while turn == mine and os.clock() < deadline and not ready(character) do
+		task.wait(0.1)
+	end
+	task.wait(0.5) -- let the camera and models settle
+	if turn ~= mine then
+		return
+	end
+	local out = slide(1, 0.55, Enum.EasingDirection.In)
+	out.Completed:Wait()
+	if turn == mine then
+		gui.Enabled = false
+	end
+end
+
+local function watch(character)
+	task.spawn(leave, character)
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	if humanoid then
+		humanoid.Died:Connect(cameIn)
+	end
+end
+
+player.CharacterAdded:Connect(watch)
+if player.Character then
+	task.spawn(watch, player.Character)
+end
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">0d9bb72716a6db96cb1bf13b00000000</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="49">
+        <Properties>
+          <string name="Name">SpitClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[-- Draws spat slime, the splat where it lands, and the mess on screen when it hits you.
+local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Variants = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
+local player = Players.LocalPlayer
+local rng = Random.new()
+local flying = {}
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SlimeSplat"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 8
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function ball(color, size, position)
+	local part = Instance.new("Part")
+	part.Shape = Enum.PartType.Ball
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = color
+	part.Size = Vector3.one * size
+	part.Position = position
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.Parent = workspace
+	return part
+end
+
+local function fade(object, duration, goal)
+	TweenService:Create(object, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.In), goal):Play()
+	Debris:AddItem(object, duration + 0.1)
+end
+
+local function burst(position, color, lasts)
+	for _ = 1, 10 do
+		local drop = ball(color, rng:NextNumber(0.35, 0.9), position)
+		local out = Vector3.new(rng:NextNumber(-4, 4), rng:NextNumber(-1.5, 3), rng:NextNumber(-4, 4))
+		fade(drop, 0.45, { Position = position + out, Size = Vector3.zero })
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { workspace:WaitForChild("Trail") }
+	local floor = workspace:Raycast(position + Vector3.yAxis, Vector3.new(0, -7, 0), params)
+	if floor and lasts then
+		local puddle = ball(color, 1, floor.Position)
+		puddle.Shape = Enum.PartType.Cylinder
+		puddle.CFrame = CFrame.new(floor.Position + floor.Normal * 0.08, floor.Position + floor.Normal * 2) * CFrame.Angles(0, math.pi / 2, 0)
+		puddle.Size = Vector3.new(0.1, 1, 1)
+		TweenService:Create(puddle, TweenInfo.new(0.18, Enum.EasingStyle.Back), { Size = Vector3.new(0.1, 7, 7) }):Play()
+		task.delay(lasts - 1, fade, puddle, 1, { Transparency = 1 })
+	end
+end
+
+local function circle(parent, color, position, size)
+	local frame = Instance.new("Frame")
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.Position = position
+	frame.Size = UDim2.fromOffset(size, size)
+	frame.BackgroundColor3 = color
+	frame.BackgroundTransparency = 0.15
+	frame.BorderSizePixel = 0
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = frame
+	frame.Parent = parent
+	return frame
+end
+
+local function splatScreen(color)
+	for _ = 1, 3 do
+		-- off to the sides, so you can still see where you are going
+		local x = if rng:NextNumber() < 0.5 then rng:NextNumber(0.05, 0.32) else rng:NextNumber(0.68, 0.95)
+		local y = rng:NextNumber(0.1, 0.8)
+		local size = rng:NextInteger(90, 170)
+		local blots = { circle(gui, color, UDim2.fromScale(x, y), size) }
+		for _ = 1, 7 do
+			local angle = rng:NextNumber(0, math.pi * 2)
+			local reach = size * rng:NextNumber(0.45, 0.8)
+			local position = UDim2.new(x, math.cos(angle) * reach, y, math.sin(angle) * reach)
+			table.insert(blots, circle(gui, color, position, size * rng:NextNumber(0.2, 0.45)))
+		end
+		for _, blot in blots do
+			local goal = blot.Size
+			blot.Size = UDim2.fromOffset(0, 0)
+			TweenService:Create(blot, TweenInfo.new(0.15, Enum.EasingStyle.Back), { Size = goal }):Play()
+			task.delay(0.5, fade, blot, 1.2, { BackgroundTransparency = 1, Position = blot.Position + UDim2.fromOffset(0, 60) })
+		end
+	end
+end
+
+ReplicatedStorage:WaitForChild("SlimeSpit").OnClientEvent:Connect(function(id, from, to, duration, start, color)
+	flying[id] = { part = ball(color, 1.5, from), from = from, to = to, duration = duration, start = start }
+end)
+
+ReplicatedStorage:WaitForChild("SlimeSplat").OnClientEvent:Connect(function(id, position, victim, color, lasts)
+	local blob = flying[id]
+	if blob then
+		blob.part:Destroy()
+		flying[id] = nil
+	end
+	burst(position, color, lasts)
+	if victim == player.UserId then
+		splatScreen(color)
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	local now = workspace:GetServerTimeNow()
+	for id, blob in flying do
+		local progress = math.max((now - blob.start) / blob.duration, 0)
+		if progress > 2 then
+			blob.part:Destroy()
+			flying[id] = nil
+		else
+			blob.part.Position = Variants.arc(blob.from, blob.to, progress)
+		end
+	end
+end)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">2f9b269934f1465acb1bf2ee00000000</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="50">
+        <Properties>
+          <string name="Name">GateClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[-- The wall at the end of the biome, with a sign listing what opens it.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local Config = require(Map:WaitForChild("MapConfig"))
+local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local Variants = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
+local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
+local player = Players.LocalPlayer
+
+local function block(size, transparency)
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.Size = size
+	part.Transparency = transparency
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = Color3.fromRGB(110, 225, 170)
+	part.CastShadow = false
+	return part
+end
+
+local wall = block(Vector3.new(600, 260, 2), 0.45)
+local board = block(Vector3.new(24, 15, 0.2), 1)
+board.CanCollide = false
+board.CanQuery = false
+
+local gui = Instance.new("SurfaceGui")
+gui.Face = Enum.NormalId.Front
+gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+gui.PixelsPerStud = 40
+gui.LightInfluence = 0
+gui.Parent = board
+
+local back = Instance.new("Frame")
+back.Size = UDim2.fromScale(1, 1)
+back.BackgroundColor3 = Color3.fromRGB(20, 26, 34)
+back.BackgroundTransparency = 0.2
+back.Parent = gui
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 40)
+corner.Parent = back
+
+local function line(y, height)
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Position = UDim2.fromScale(0.05, y)
+	label.Size = UDim2.fromScale(0.9, height)
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.Parent = back
+	return label
+end
+
+local title = line(0.06, 0.22)
+title.Text = "GATE LOCKED"
+local killLine = line(0.38, 0.17)
+local weaponLine = line(0.6, 0.17)
+local holding = line(0.82, 0.11)
+
+local GREEN, RED = Color3.fromRGB(120, 255, 140), Color3.fromRGB(255, 120, 110)
+
+while true do
+	local segment = player:GetAttribute("GateSegment")
+	local need = segment and Variants.gate(segment)
+	local seed = ReplicatedStorage:GetAttribute("MapSeed")
+	if need and seed then
+		local z = (segment + 1) * Config.ChunkLength * Config.ChunksPerBiome
+		local trail = MapGenerator.trailAt(seed, z - 3)
+		wall.CFrame = CFrame.new(0, 100, z + 1)
+		board.CFrame = CFrame.new(trail.X, trail.Y + 10, z - 0.3)
+		wall.Parent = workspace
+		board.Parent = workspace
+
+		local kills = math.min(player:GetAttribute("GateKills") or 0, need.kills)
+		local weapon = WeaponConfig.get(player:GetAttribute("Weapon"))
+		local tier = weapon and table.find(WeaponConfig.Materials, weapon.material) or 0
+		killLine.Text = `Slimes defeated: {kills} / {need.kills}`
+		killLine.TextColor3 = if kills >= need.kills then GREEN else RED
+		weaponLine.Text = `Equip a {WeaponConfig.Materials[need.tier].name} weapon or better`
+		weaponLine.TextColor3 = if tier >= need.tier then GREEN else RED
+		holding.Text = `Holding: {if weapon then weapon.name else "nothing"}`
+	else
+		wall.Parent = nil
+		board.Parent = nil
+	end
+	task.wait(0.2)
+end
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">22adc0846a6ac5becb1bf39700000000</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="StarterCharacterScripts" referent="48">
+    <Item class="StarterCharacterScripts" referent="51">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6860,7 +7317,7 @@ end
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPack" referent="49">
+  <Item class="StarterPack" referent="52">
     <Properties>
       <string name="Name">StarterPack</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6874,7 +7331,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000036d</UniqueId>
     </Properties>
   </Item>
-  <Item class="StarterGui" referent="50">
+  <Item class="StarterGui" referent="53">
     <Properties>
       <string name="Name">StarterGui</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6897,7 +7354,7 @@ end
       <token name="VirtualCursorMode">0</token>
     </Properties>
   </Item>
-  <Item class="LocalizationService" referent="51">
+  <Item class="LocalizationService" referent="54">
     <Properties>
       <string name="Name">LocalizationService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6911,7 +7368,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000370</UniqueId>
     </Properties>
   </Item>
-  <Item class="TeleportService" referent="52">
+  <Item class="TeleportService" referent="55">
     <Properties>
       <string name="Name">Teleport Service</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6925,7 +7382,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000374</UniqueId>
     </Properties>
   </Item>
-  <Item class="CollectionService" referent="53">
+  <Item class="CollectionService" referent="56">
     <Properties>
       <string name="Name">CollectionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6939,7 +7396,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000346</UniqueId>
     </Properties>
   </Item>
-  <Item class="PhysicsService" referent="54">
+  <Item class="PhysicsService" referent="57">
     <Properties>
       <string name="Name">PhysicsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6953,7 +7410,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000376</UniqueId>
     </Properties>
   </Item>
-  <Item class="InsertService" referent="55">
+  <Item class="InsertService" referent="58">
     <Properties>
       <string name="Name">InsertService</string>
       <bool name="AllowInsertFreeModels">false</bool>
@@ -6967,7 +7424,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000379</UniqueId>
     </Properties>
-    <Item class="StringValue" referent="56">
+    <Item class="StringValue" referent="59">
       <Properties>
         <string name="Name">InsertionHash</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6983,7 +7440,7 @@ end
       </Properties>
     </Item>
   </Item>
-  <Item class="GamePassService" referent="57">
+  <Item class="GamePassService" referent="60">
     <Properties>
       <string name="Name">GamePassService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6997,7 +7454,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037a</UniqueId>
     </Properties>
   </Item>
-  <Item class="Debris" referent="58">
+  <Item class="Debris" referent="61">
     <Properties>
       <string name="Name">Debris</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7012,7 +7469,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037b</UniqueId>
     </Properties>
   </Item>
-  <Item class="CookiesService" referent="59">
+  <Item class="CookiesService" referent="62">
     <Properties>
       <string name="Name">CookiesService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7026,7 +7483,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037c</UniqueId>
     </Properties>
   </Item>
-  <Item class="Selection" referent="60">
+  <Item class="Selection" referent="63">
     <Properties>
       <string name="Name">Selection</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7040,7 +7497,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037d</UniqueId>
     </Properties>
   </Item>
-  <Item class="VRService" referent="61">
+  <Item class="VRService" referent="64">
     <Properties>
       <string name="Name">VRService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7059,7 +7516,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000381</UniqueId>
     </Properties>
   </Item>
-  <Item class="ContextActionService" referent="62">
+  <Item class="ContextActionService" referent="65">
     <Properties>
       <string name="Name">ContextActionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7073,7 +7530,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000382</UniqueId>
     </Properties>
   </Item>
-  <Item class="ScriptService" referent="63">
+  <Item class="ScriptService" referent="66">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7087,7 +7544,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000383</UniqueId>
     </Properties>
   </Item>
-  <Item class="AssetService" referent="64">
+  <Item class="AssetService" referent="67">
     <Properties>
       <string name="Name">AssetService</string>
       <bool name="AllowInsertFreeAssets">true</bool>
@@ -7102,7 +7559,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000384</UniqueId>
     </Properties>
   </Item>
-  <Item class="TouchInputService" referent="65">
+  <Item class="TouchInputService" referent="68">
     <Properties>
       <string name="Name">TouchInputService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7116,7 +7573,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000386</UniqueId>
     </Properties>
   </Item>
-  <Item class="AvatarSettings" referent="66">
+  <Item class="AvatarSettings" referent="69">
     <Properties>
       <string name="Name">AvatarSettings</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7130,7 +7587,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000038c</UniqueId>
     </Properties>
-    <Item class="AvatarRules" referent="67">
+    <Item class="AvatarRules" referent="70">
       <Properties>
         <string name="Name">DefaultAvatarRules</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7144,7 +7601,7 @@ end
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee3</UniqueId>
       </Properties>
-      <Item class="AvatarBodyRules" referent="68">
+      <Item class="AvatarBodyRules" referent="71">
         <Properties>
           <string name="Name">AvatarBodyRules</string>
           <token name="AppearanceMode">0</token>
@@ -7203,7 +7660,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee4</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarCollisionRules" referent="69">
+      <Item class="AvatarCollisionRules" referent="72">
         <Properties>
           <string name="Name">AvatarCollisionRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7231,7 +7688,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee5</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAbilityRules" referent="70">
+      <Item class="AvatarAbilityRules" referent="73">
         <Properties>
           <string name="Name">AvatarAbilityRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7259,7 +7716,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee6</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAnimationRules" referent="71">
+      <Item class="AvatarAnimationRules" referent="74">
         <Properties>
           <string name="Name">AvatarAnimationRules</string>
           <token name="AnimationClipsMode">0</token>
@@ -7312,7 +7769,7 @@ end
           <int64 name="WaveEmoteOverride">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarAccessoryRules" referent="72">
+      <Item class="AvatarAccessoryRules" referent="75">
         <Properties>
           <string name="Name">AvatarAccessoryRules</string>
           <token name="AccessoryMode">0</token>
@@ -7362,7 +7819,7 @@ end
           <int64 name="WaistAccessoryOverrideStorage">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarClothingRules" referent="73">
+      <Item class="AvatarClothingRules" referent="76">
         <Properties>
           <string name="Name">AvatarClothingRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7421,7 +7878,7 @@ end
       </Item>
     </Item>
   </Item>
-  <Item class="LodDataService" referent="74">
+  <Item class="LodDataService" referent="77">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7435,7 +7892,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003be</UniqueId>
     </Properties>
   </Item>
-  <Item class="Packages" referent="75">
+  <Item class="Packages" referent="78">
     <Properties>
       <string name="Name">Packages</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7453,7 +7910,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000390</UniqueId>
     </Properties>
   </Item>
-  <Item class="GuidRegistryService" referent="76">
+  <Item class="GuidRegistryService" referent="79">
     <Properties>
       <string name="Name">GuidRegistryService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7467,7 +7924,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000391</UniqueId>
     </Properties>
   </Item>
-  <Item class="ConfigureServerService" referent="77">
+  <Item class="ConfigureServerService" referent="80">
     <Properties>
       <string name="Name">ConfigureServerService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7481,7 +7938,7 @@ end
       <UniqueId name="UniqueId">5c146097571060f00a7981d000000398</UniqueId>
     </Properties>
   </Item>
-  <Item class="DataStoreService" referent="78">
+  <Item class="DataStoreService" referent="81">
     <Properties>
       <string name="Name">DataStoreService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7497,7 +7954,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bc</UniqueId>
     </Properties>
   </Item>
-  <Item class="HttpService" referent="79">
+  <Item class="HttpService" referent="82">
     <Properties>
       <string name="Name">HttpService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7512,7 +7969,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003b0</UniqueId>
     </Properties>
   </Item>
-  <Item class="Lighting" referent="80">
+  <Item class="Lighting" referent="83">
     <Properties>
       <string name="Name">Lighting</string>
       <Color3 name="Ambient">
@@ -7567,7 +8024,7 @@ end
       <string name="TimeOfDay">14:00:00</string>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bd</UniqueId>
     </Properties>
-    <Item class="Sky" referent="81">
+    <Item class="Sky" referent="84">
       <Properties>
         <string name="Name">Sky</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7614,7 +8071,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003cf</UniqueId>
       </Properties>
     </Item>
-    <Item class="SunRaysEffect" referent="82">
+    <Item class="SunRaysEffect" referent="85">
       <Properties>
         <string name="Name">SunRays</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7631,7 +8088,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d0</UniqueId>
       </Properties>
     </Item>
-    <Item class="Atmosphere" referent="83">
+    <Item class="Atmosphere" referent="86">
       <Properties>
         <string name="Name">Atmosphere</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7660,7 +8117,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d1</UniqueId>
       </Properties>
     </Item>
-    <Item class="BloomEffect" referent="84">
+    <Item class="BloomEffect" referent="87">
       <Properties>
         <string name="Name">Bloom</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7678,7 +8135,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d2</UniqueId>
       </Properties>
     </Item>
-    <Item class="DepthOfFieldEffect" referent="85">
+    <Item class="DepthOfFieldEffect" referent="88">
       <Properties>
         <string name="Name">DepthOfField</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7698,7 +8155,7 @@ end
       </Properties>
     </Item>
   </Item>
-  <Item class="ProximityPromptService" referent="86">
+  <Item class="ProximityPromptService" referent="89">
     <Properties>
       <string name="Name">ProximityPromptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7715,7 +8172,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bf</UniqueId>
     </Properties>
   </Item>
-  <Item class="ReplicatedStorage" referent="87">
+  <Item class="ReplicatedStorage" referent="90">
     <Properties>
       <string name="Name">ReplicatedStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7728,7 +8185,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039a</UniqueId>
     </Properties>
-    <Item class="ModuleScript" referent="88">
+    <Item class="ModuleScript" referent="91">
       <Properties>
         <string name="Name">GameAudio</string>
         <BinaryString name="AttributesSerialize">AgAAABAAAABHYW1lQXVkaW9WZXJzaW9uBgAAAAAAABhADAAAAFNraWxsTGlicmFyeQIUAAAAZ2FtZS1hdWRpby9HYW1lQXVkaW8=</BinaryString>
@@ -8452,7 +8909,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef4</UniqueId>
       </Properties>
-      <Item class="Folder" referent="89">
+      <Item class="Folder" referent="92">
         <Properties>
           <string name="Name">Sounds</string>
           <BinaryString name="AttributesSerialize">AQAAAAwAAABTa2lsbExpYnJhcnkCFAAAAGdhbWUtYXVkaW8vR2FtZUF1ZGlv</BinaryString>
@@ -8476,7 +8933,7 @@ return GameAudio
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="90">
+    <Item class="Folder" referent="93">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8498,7 +8955,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">00000000000000000000000000000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="91">
+      <Item class="ModuleScript" referent="94">
         <Properties>
           <string name="Name">MapConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8532,7 +8989,7 @@ return GameAudio
           <UniqueId name="UniqueId">00142f146047d8e5cb1aebae00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="92">
+      <Item class="ModuleScript" referent="95">
         <Properties>
           <string name="Name">MapGenerator</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9159,7 +9616,7 @@ return MapGenerator
           <UniqueId name="UniqueId">5503e4f991b29adbcb1aebae00000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="93">
+      <Item class="ModuleScript" referent="96">
         <Properties>
           <string name="Name">Biomes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9428,7 +9885,7 @@ return {
           <UniqueId name="UniqueId">286265bb83654189cb1aec6500000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="94">
+      <Item class="ModuleScript" referent="97">
         <Properties>
           <string name="Name">BiomeLighting</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9461,7 +9918,7 @@ local function preset(data)
 			Color = data.air,
 			Decay = data.decay,
 			Glare = data.glare,
-			Haze = data.haze,
+			Haze = data.haze * 0.4,
 		},
 		ColorCorrectionEffect = {
 			TintColor = data.tint,
@@ -9567,7 +10024,7 @@ return {
           <UniqueId name="UniqueId">08d32f2c9d7974bfcb1b17ee00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="95">
+      <Item class="ModuleScript" referent="98">
         <Properties>
           <string name="Name">BiomeEventConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9623,7 +10080,7 @@ return BiomeEventConfig
           <UniqueId name="UniqueId">055babde60a4b44ccb1bdedf00000001</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="96">
+      <Item class="ModuleScript" referent="99">
         <Properties>
           <string name="Name">DecorKit</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9798,8 +10255,43 @@ return DecorKit
           <UniqueId name="UniqueId">3200d3dd81b09823cb1bdedf00000002</UniqueId>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="100">
+        <Properties>
+          <string name="Name">SkyboxIds</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[return {
+	Autumn = { Bk = "116786219237531", Dn = "127072328323135", Ft = "91463251255661", Lf = "102888895786950", Rt = "75102168012351", Up = "77268631097649" },
+	Beach = { Bk = "126783193533153", Dn = "128896596447988", Ft = "84560497697944", Lf = "102776673069783", Rt = "104723473088949", Up = "133674076292151" },
+	CandyLand = { Bk = "136319558171938", Dn = "134057460154458", Ft = "113974727043860", Lf = "125985564602699", Rt = "108921490329499", Up = "120384797548028" },
+	CherryBlossom = { Bk = "113376147500812", Dn = "140661263005938", Ft = "97244364378494", Lf = "107654044867159", Rt = "76799399741490", Up = "80003185150902" },
+	CrystalCaves = { Bk = "114586406529471", Dn = "122700506832325", Ft = "93794838228262", Lf = "82609659839281", Rt = "105579142742441", Up = "136139665254966" },
+	Desert = { Bk = "129936416277057", Dn = "83030909038440", Ft = "72908324416172", Lf = "140131545442094", Rt = "139393604761598", Up = "92820561463974" },
+	Forest = { Bk = "76125636247693", Dn = "116680257141672", Ft = "128044540235083", Lf = "115692824014043", Rt = "92527155761270", Up = "78989669229135" },
+	Meadow = { Bk = "73209585413086", Dn = "112528691000711", Ft = "85644545446184", Lf = "98264105722044", Rt = "77504960021073", Up = "109494749109446" },
+	MushroomGrove = { Bk = "129495271398572", Dn = "121785474603005", Ft = "137533165795066", Lf = "123891681953932", Rt = "126497075725151", Up = "87952327509685" },
+	Peaks = { Bk = "95012640988652", Dn = "72667113329141", Ft = "97654070828874", Lf = "78381830284119", Rt = "124105557568717", Up = "110228688548458" },
+	Snowfield = { Bk = "99296778171771", Dn = "140045551540079", Ft = "111086144306568", Lf = "84469850972467", Rt = "71710019851129", Up = "89981775970497" },
+	Swamp = { Bk = "105935361624753", Dn = "89052329967961", Ft = "112965684134629", Lf = "126049992477139", Rt = "136461493143020", Up = "115685696076362" },
+	Volcano = { Bk = "137831739430353", Dn = "140496337209735", Ft = "109097343784906", Lf = "92520388019567", Rt = "118373906273304", Up = "114298543572758" },
+}
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">5b58d612249d7094cb1bedf600000000</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="Folder" referent="97">
+    <Item class="Folder" referent="101">
       <Properties>
         <string name="Name">Slimes</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9821,7 +10313,7 @@ return DecorKit
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">03aa9f0ec8618fe7cb1b136600000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="98">
+      <Item class="ModuleScript" referent="102">
         <Properties>
           <string name="Name">SlimeKinds</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9884,7 +10376,7 @@ return {
           <UniqueId name="UniqueId">5ae7061df21fe645cb1b136600000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="99">
+      <Item class="ModuleScript" referent="103">
         <Properties>
           <string name="Name">SlimeMotion</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9994,7 +10486,7 @@ return SlimeMotion
           <UniqueId name="UniqueId">127739c49f5907b4cb1b136600000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="100">
+      <Item class="ModuleScript" referent="104">
         <Properties>
           <string name="Name">PetConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10049,7 +10541,7 @@ return PetConfig
           <UniqueId name="UniqueId">4b0e5b49d567e9dbcb1b207000000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="101">
+      <Item class="ModuleScript" referent="105">
         <Properties>
           <string name="Name">SlimeModel</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10357,8 +10849,113 @@ return SlimeModel
           <UniqueId name="UniqueId">79b8baa628af9bc9cb1b207000000003</UniqueId>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="106">
+        <Properties>
+          <string name="Name">SlimeVariants</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[-- Sizes, difficulty by distance, and colour shades. Pure, so it can be tested.
+local Variants = {
+	Mini = { scale = 0.6, health = 0.4, damage = 0.6, step = 11, hop = 0.4, rest = 0.4, split = 0 },
+	Normal = { scale = 1, health = 1, damage = 1, step = 7, hop = 0.55, rest = 1, split = 0 },
+	Big = { scale = 1.6, health = 2.2, damage = 1.6, step = 6.5, hop = 0.65, rest = 1.2, split = 2 },
+	Giant = { scale = 2.4, health = 4.5, damage = 2.4, step = 6, hop = 0.8, rest = 1.5, split = 4 },
+}
+
+-- hue shift, saturation and brightness multipliers
+Variants.Shades = {
+	{ 0, 1, 1 },
+	{ 0.07, 1, 1 },
+	{ -0.07, 1, 1 },
+	{ 0.03, 0.7, 1.2 },
+	{ -0.03, 1.15, 0.75 },
+}
+
+-- segment is how many biomes from the start; roll is from 0 to 1
+function Variants.pick(segment, roll)
+	local giant = math.min(0.01 + 0.015 * segment, 0.18)
+	local big = math.min(0.05 + 0.035 * segment, 0.35)
+	if roll < giant then
+		return "Giant"
+	elseif roll < giant + big then
+		return "Big"
+	end
+	return "Normal"
+end
+
+function Variants.healthBoost(segment)
+	return math.min(1 + 0.15 * segment, 4)
+end
+
+function Variants.damageBoost(segment)
+	return math.min(1 + 0.1 * segment, 2.5)
+end
+
+-- none in the first biome, more the farther out
+function Variants.spitterChance(segment)
+	return math.min(0.12 * segment, 0.4)
+end
+
+-- how much a slime resists being knocked back
+function Variants.weight(segment, size)
+	local bulk = if size == "Giant" then 3 elseif size == "Big" then 1.8 else 1
+	return bulk * math.min(1 + 0.25 * segment, 3.5)
+end
+
+-- an arc from `from` through `to` at progress 1; past 1 it keeps falling
+function Variants.arc(from, to, progress)
+	local lift = (to - from).Magnitude * 0.08
+	return from:Lerp(to, progress) + Vector3.new(0, lift * 4 * progress * (1 - progress), 0)
+end
+
+function Variants.pouncerChance(segment)
+	return math.min(0.08 * segment, 0.3)
+end
+
+-- what the gate at the end of a biome asks for; the first biome has none
+function Variants.gate(segment)
+	if segment < 1 then
+		return nil
+	end
+	return { kills = math.min(6 + 2 * segment, 24), tier = math.min(1 + math.ceil(segment / 2), 8) }
+end
+
+-- the farthest biome (0 is the first) that a weapon tier can have reached
+function Variants.reach(tier)
+	if tier >= 8 then
+		return math.huge
+	end
+	local segment = 1
+	while Variants.gate(segment).tier <= tier do
+		segment += 1
+	end
+	return segment
+end
+
+function Variants.shade(color, index)
+	local shade = Variants.Shades[index] or Variants.Shades[1]
+	local h, s, v = color:ToHSV()
+	return Color3.fromHSV((h + shade[1]) % 1, math.clamp(s * shade[2], 0, 1), math.clamp(v * shade[3], 0, 1))
+end
+
+return Variants
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">0779ddff1933cbe5cb1bee4a00000000</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="Folder" referent="102">
+    <Item class="Folder" referent="107">
       <Properties>
         <string name="Name">UI</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10380,7 +10977,7 @@ return SlimeModel
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">05eef5a16d980e79cb1b1b7900000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="103">
+      <Item class="ModuleScript" referent="108">
         <Properties>
           <string name="Name">PolyArt</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10812,7 +11409,7 @@ return PolyArt
           <UniqueId name="UniqueId">433ef592880308dacb1b1b7900000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="104">
+      <Item class="ModuleScript" referent="109">
         <Properties>
           <string name="Name">BiomePalette</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10851,7 +11448,7 @@ return styles
           <UniqueId name="UniqueId">38e544bc360ab96acb1b1d6900000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="105">
+      <Item class="ModuleScript" referent="110">
         <Properties>
           <string name="Name">Motion</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10983,7 +11580,7 @@ return Motion
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="106">
+    <Item class="Folder" referent="111">
       <Properties>
         <string name="Name">Weapons</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11005,7 +11602,7 @@ return Motion
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">3e8b32014bc4e31bcb1b286600000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="107">
+      <Item class="ModuleScript" referent="112">
         <Properties>
           <string name="Name">WeaponConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11079,7 +11676,7 @@ return WeaponConfig
           <UniqueId name="UniqueId">35681a9cce76fefbcb1b286600000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="108">
+      <Item class="ModuleScript" referent="113">
         <Properties>
           <string name="Name">WeaponModel</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11303,7 +11900,7 @@ return WeaponModel
           <UniqueId name="UniqueId">2289c7a147727ad7cb1b286600000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="109">
+      <Item class="ModuleScript" referent="114">
         <Properties>
           <string name="Name">WeaponAnimations</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11481,7 +12078,7 @@ return Animations
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="110">
+    <Item class="Folder" referent="115">
       <Properties>
         <string name="Name">Abilities</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11503,7 +12100,7 @@ return Animations
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">0ca0ff44b3b4121acb1bd75800000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="111">
+      <Item class="ModuleScript" referent="116">
         <Properties>
           <string name="Name">AbilityConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11586,7 +12183,7 @@ return AbilityConfig
         </Properties>
       </Item>
     </Item>
-    <Item class="ModuleScript" referent="112">
+    <Item class="ModuleScript" referent="117">
       <Properties>
         <string name="Name">Sfx</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11651,7 +12248,7 @@ return Sfx
       </Properties>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="113">
+  <Item class="ServerScriptService" referent="118">
     <Properties>
       <string name="Name">ServerScriptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11665,7 +12262,7 @@ return Sfx
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039b</UniqueId>
     </Properties>
-    <Item class="Folder" referent="114">
+    <Item class="Folder" referent="119">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11687,7 +12284,7 @@ return Sfx
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">1c5aece9093a687dcb1aebae00000000</UniqueId>
       </Properties>
-      <Item class="Script" referent="115">
+      <Item class="Script" referent="120">
         <Properties>
           <string name="Name">Lighting</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11763,7 +12360,7 @@ game:GetService("ReplicatedStorage"):SetAttribute("LightingReady", true)
           <UniqueId name="UniqueId">3c45fc52de93acbecb1aebae00000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="116">
+      <Item class="Script" referent="121">
         <Properties>
           <string name="Name">MapServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11783,6 +12380,7 @@ game:GetService("ReplicatedStorage"):SetAttribute("LightingReady", true)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Map = ReplicatedStorage:WaitForChild("Map")
+local Variants = require(game:GetService("ReplicatedStorage"):WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
 local Config = require(Map:WaitForChild("MapConfig"))
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local ProgressStore = require(script.Parent:WaitForChild("ProgressStore"))
@@ -11951,6 +12549,30 @@ local function isHeld(index)
 	return false
 end
 
+-- once per visit: nobody starts past what their best weapon could have opened
+local function checkProgress(player)
+	if player:GetAttribute("ProgressChecked") then
+		return
+	end
+	local deadline = os.clock() + 10
+	while player.Parent and not player:GetAttribute("WeaponsLoaded") and os.clock() < deadline do
+		task.wait(0.1)
+	end
+	if not player:GetAttribute("WeaponsLoaded") then
+		return -- never set anyone back on a guess
+	end
+	local best = 1
+	for tier in string.gmatch(player:GetAttribute("Weapons") or "", ":(%d+)") do
+		best = math.max(best, tonumber(tier))
+	end
+	local segment = Config.ChunkLength * Config.ChunksPerBiome
+	local limit = Variants.reach(best)
+	if ProgressStore.furthest(player) // segment > limit then
+		ProgressStore.setBack(player, limit * segment + 30)
+	end
+	player:SetAttribute("ProgressChecked", true)
+end
+
 local function sendToSaved(player, character)
 	placed[player] = nil
 	local root = character:WaitForChild("HumanoidRootPart", 10)
@@ -11965,6 +12587,7 @@ local function sendToSaved(player, character)
 	while player.Parent and not ProgressStore.furthest(player) do
 		task.wait(0.1)
 	end
+	checkProgress(player)
 	if player.Character ~= character or not root.Parent then
 		return
 	end
@@ -11984,6 +12607,7 @@ local function sendToSaved(player, character)
 	root.Anchored = false
 	root.AssemblyLinearVelocity = Vector3.zero
 	placed[player] = character
+	character:SetAttribute("Placed", true)
 	task.wait(2)
 	if player.Character == character then
 		held[player] = nil
@@ -12058,7 +12682,7 @@ end
           <UniqueId name="UniqueId">2b69c4014e2aaea5cb1aebae00000005</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="117">
+      <Item class="ModuleScript" referent="122">
         <Properties>
           <string name="Name">BiomeEvents</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12184,7 +12808,7 @@ return BiomeEvents
           <UniqueId name="UniqueId">6c8070aa8852ea04cb1bdedf00000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="118">
+      <Item class="ModuleScript" referent="123">
         <Properties>
           <string name="Name">ProgressStore</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12267,9 +12891,35 @@ function ProgressStore.furthest(player)
 	return if session and session.ready then session.furthest else nil
 end
 
+-- lowers saved progress; normal saves only ever raise it
+function ProgressStore.setBack(player, distance)
+	local session = sessions[player]
+	if not session or not session.ready then
+		return
+	end
+	session.furthest = distance
+	session.written = distance
+	player:SetAttribute("Furthest", distance)
+	player:SetAttribute("SavedDistance", distance)
+	if store then
+		task.spawn(function()
+			local ok, message = pcall(function()
+				store:UpdateAsync(session.key, function()
+					return distance
+				end)
+			end)
+			if not ok then
+				warn("Progress set back failed: " .. tostring(message))
+			end
+		end)
+	end
+end
+
 function ProgressStore.reach(player, z)
 	local session = sessions[player]
 	local distance = math.floor(z)
+	-- never save progress past a gate that is still shut
+	distance = math.min(distance, player:GetAttribute("GateLimit") or distance)
 	if not session or not session.ready or distance <= session.furthest then
 		return
 	end
@@ -12322,8 +12972,95 @@ return ProgressStore
           <UniqueId name="UniqueId">754174840bb5e882cb1bdf9800000001</UniqueId>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="124">
+        <Properties>
+          <string name="Name">Gates</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[-- Each player has their own gate: enough kills in the biome and a strong enough weapon.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapConfig"))
+local Variants = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
+local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
+local ProgressStore = require(script.Parent:WaitForChild("ProgressStore"))
+
+local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
+local Gates = {}
+local open = {} -- the farthest segment each player may be in
+local kills = {}
+
+local function segmentOf(z)
+	return math.max(math.floor(z / SEGMENT), 0)
+end
+
+local function tierOf(player)
+	local weapon = WeaponConfig.get(player:GetAttribute("Weapon"))
+	return weapon and table.find(WeaponConfig.Materials, weapon.material) or 0
+end
+
+function Gates.kill(player, z)
+	if not player then
+		return
+	end
+	local list = kills[player] or {}
+	kills[player] = list
+	local segment = segmentOf(z)
+	list[segment] = (list[segment] or 0) + 1
+end
+
+function Gates.step(targets)
+	for _, entry in targets do
+		local player, root = entry.player, entry.root
+		local furthest = ProgressStore.furthest(player)
+		if not furthest or not player:GetAttribute("ProgressChecked") then
+			continue
+		end
+		local segment = open[player] or segmentOf(furthest)
+		local need = Variants.gate(segment)
+		local count = kills[player] and kills[player][segment] or 0
+		if not need or (count >= need.kills and tierOf(player) >= need.tier) then
+			segment += 1
+			need = Variants.gate(segment)
+			count = kills[player] and kills[player][segment] or 0
+		end
+		open[player] = segment
+		player:SetAttribute("GateSegment", segment)
+		player:SetAttribute("GateKills", count)
+		player:SetAttribute("GateLimit", (segment + 1) * SEGMENT - 1)
+
+		-- the wall is drawn by the client, so the server checks it too
+		if root.Position.Z >= (segment + 1) * SEGMENT + 2 then
+			local back = (segment + 1) * SEGMENT - 6 - root.Position.Z
+			entry.humanoid.Parent:PivotTo(entry.humanoid.Parent:GetPivot() + Vector3.new(0, 4, back))
+		end
+	end
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	open[player] = nil
+	kills[player] = nil
+end)
+
+return Gates
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">3dfe4b5a4cf21e2bcb1bf39700000001</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="Folder" referent="119">
+    <Item class="Folder" referent="125">
       <Properties>
         <string name="Name">Slimes</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12345,7 +13082,7 @@ return ProgressStore
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">5f7c2777bb0d66f7cb1b136600000001</UniqueId>
       </Properties>
-      <Item class="Script" referent="120">
+      <Item class="Script" referent="126">
         <Properties>
           <string name="Name">SlimeServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12362,6 +13099,7 @@ return ProgressStore
           <BinaryString name="SerializedOverrides">
           </BinaryString>
           <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local Gates = require(game:GetService("ServerScriptService"):WaitForChild("Map"):WaitForChild("Gates"))
 local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
 local CoinService = require(game:GetService("ServerScriptService"):WaitForChild("Coins"):WaitForChild("CoinService"))
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12375,6 +13113,7 @@ local Slimes = ReplicatedStorage:WaitForChild("Slimes")
 local Events = require(Map:WaitForChild("BiomeEventConfig"))
 local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
+local Variants = require(Slimes:WaitForChild("SlimeVariants"))
 
 local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
 local WeaponAnimations = require(ReplicatedStorage.Weapons:WaitForChild("WeaponAnimations"))
@@ -12397,6 +13136,16 @@ local WINDUP = 0.18
 local REACH_SLACK = 7
 local LATE = 0.25
 local REPORT_WINDOW = 1.5
+local SPIT_RANGE = 65
+local SPIT_SPEED = 55
+local SPIT_WINDUP = 0.45
+local SPIT_DAMAGE = 10
+local SPIT_REACH = 2.6
+local GOO_TIME = 5
+local GOO_RADIUS = 3.5
+local GOO_SLOW = 0.55
+local POUNCE_WINDUP = 0.7
+local POUNCE_TIME = 0.7
 
 local folder = Instance.new("Folder")
 folder.Name = "Slimes"
@@ -12410,7 +13159,18 @@ local report = Instance.new("RemoteEvent")
 report.Name = "SlimeHit"
 report.Parent = ReplicatedStorage
 
+local spitRemote = Instance.new("RemoteEvent")
+spitRemote.Name = "SlimeSpit"
+spitRemote.Parent = ReplicatedStorage
+
+local splatRemote = Instance.new("RemoteEvent")
+splatRemote.Name = "SlimeSplat"
+splatRemote.Parent = ReplicatedStorage
+
 local rng = Random.new()
+local blobs = {}
+local nextBlob = 0
+local goo = {}
 local alive = {}
 local chunks = {}
 local lastAttack = {}
@@ -12472,6 +13232,54 @@ local function hop(slime, from, to, delay, duration, height)
 	config:SetAttribute("HopStart", workspace:GetServerTimeNow() + delay)
 end
 
+local function makeSlime(biome, choice, size, shade, position, record)
+	local kind = SlimeKinds[biome][choice]
+	local variant = Variants[size]
+	local segment = segmentAt(position.Z)
+	local scale = kind.scale * SIZE * variant.scale * rng:NextNumber(0.85, 1.15)
+	local health = math.floor(kind.health * variant.health * Variants.healthBoost(segment))
+
+	local config = Instance.new("Configuration")
+	config.Name = "Slime"
+	config:SetAttribute("Biome", biome)
+	config:SetAttribute("Kind", choice)
+	config:SetAttribute("Size", size)
+	config:SetAttribute("Shade", shade)
+	config:SetAttribute("Scale", scale)
+	config:SetAttribute("MaxHealth", health)
+	config:SetAttribute("Health", health)
+	config:SetAttribute("Dead", false)
+
+	local slime = {
+		config = config,
+		record = record,
+		home = position,
+		radius = 2.7 * scale,
+		health = health,
+		variant = variant,
+		damage = CONTACT_DAMAGE * variant.damage * Variants.damageBoost(segment),
+		nextHop = workspace:GetServerTimeNow() + rng:NextNumber(0.5, 3),
+		lastTouch = 0,
+	}
+	if size ~= "Mini" and rng:NextNumber() < Variants.spitterChance(segment) then
+		slime.spitter = true
+		slime.nextSpit = workspace:GetServerTimeNow() + rng:NextNumber(1, 3)
+		config:SetAttribute("Spitter", true)
+		if segment >= 2 and rng:NextNumber() < 0.45 then
+			slime.leads = true
+			config:SetAttribute("Leads", true)
+		end
+	elseif size ~= "Mini" and rng:NextNumber() < Variants.pouncerChance(segment) then
+		slime.pouncer = true
+		slime.nextPounce = workspace:GetServerTimeNow() + rng:NextNumber(1, 3)
+		config:SetAttribute("Pouncer", true)
+	end
+	slime.segment = segment
+	hop(slime, position, position, -1, 0.5, 0)
+	record.count += 1
+	return slime
+end
+
 local function spawnSlime(index, record, avoid)
 	for _ = 1, 12 do
 		local z = index * Config.ChunkLength + rng:NextNumber(8, Config.ChunkLength - 8)
@@ -12496,38 +13304,16 @@ local function spawnSlime(index, record, avoid)
 		end
 
 		local biome = MapGenerator.biomeName(seed, z)
-		local list = SlimeKinds[biome]
-		local choice = rng:NextInteger(1, #list)
-		local kind = list[choice]
-		local scale = kind.scale * SIZE * rng:NextNumber(0.85, 1.15)
-
-		local config = Instance.new("Configuration")
-		config.Name = "Slime"
-		config:SetAttribute("Biome", biome)
-		config:SetAttribute("Kind", choice)
-		config:SetAttribute("Scale", scale)
-		config:SetAttribute("MaxHealth", kind.health)
-		config:SetAttribute("Health", kind.health)
-		config:SetAttribute("Dead", false)
-
-		local slime = {
-			config = config,
-			record = record,
-			home = position,
-			radius = 2.7 * scale,
-			health = kind.health,
-			nextHop = workspace:GetServerTimeNow() + rng:NextNumber(0.5, 3),
-			lastTouch = 0,
-		}
-		hop(slime, position, position, -1, 0.5, 0)
+		local choice = rng:NextInteger(1, #SlimeKinds[biome])
+		local size = Variants.pick(segmentAt(z), rng:NextNumber())
+		local slime = makeSlime(biome, choice, size, rng:NextInteger(1, #Variants.Shades), position, record)
 		if biome == "Snowfield" then
 			slime.side = if position.X >= center.X then 1 else -1
 			waiting[slime] = true
 		else
-			config.Parent = folder
+			slime.config.Parent = folder
 			alive[slime] = true
 		end
-		record.count += 1
 		return
 	end
 end
@@ -12574,7 +13360,7 @@ end
 
 local function think(slime, now, targets)
 	local from = slime.config:GetAttribute("To")
-	local best, distance = nil, SIGHT
+	local best, distance = nil, if slime.spitter then SPIT_RANGE else SIGHT
 	for _, entry in targets do
 		local d = flat(entry.root.Position - from).Magnitude
 		if d < distance and entry.root.Position.Z > SAFE_Z - 20 then
@@ -12585,7 +13371,11 @@ local function think(slime, now, targets)
 	local goal
 	if best then
 		local offset = flat(best.root.Position - from)
-		local step = math.min(math.max(offset.Magnitude - slime.radius * 0.5, 0), 7)
+		local step = math.min(math.max(offset.Magnitude - slime.radius * 0.5, 0), slime.variant.step)
+		if slime.spitter and offset.Magnitude < 32 then
+			-- hold its distance: back off when crowded, otherwise stay put
+			step = if offset.Magnitude < 14 then -slime.variant.step * 0.6 else 0
+		end
 		goal = from + (if offset.Magnitude > 0.1 then offset.Unit * step else Vector3.zero)
 	else
 		goal = slime.home + Vector3.new(rng:NextNumber(-6, 6), 0, rng:NextNumber(-6, 6))
@@ -12600,9 +13390,9 @@ local function think(slime, now, targets)
 		end
 	end
 
-	local duration = if best then 0.55 else 0.65
+	local duration = if best then slime.variant.hop else slime.variant.hop + 0.1
 	hop(slime, from, to, WINDUP, duration, if best then 3.4 else 2.4)
-	slime.nextHop = now + WINDUP + duration + (if best then rng:NextNumber(0.3, 0.6) else rng:NextNumber(1.2, 3))
+	slime.nextHop = now + WINDUP + duration + (if best then rng:NextNumber(0.3, 0.6) else rng:NextNumber(1.2, 3)) * slime.variant.rest
 end
 
 local function remove(slime)
@@ -12620,7 +13410,37 @@ local function kill(slime, floor, now)
 	task.delay(1.5, slime.config.Destroy, slime.config)
 end
 
+local function split(parent, floor)
+	local count = parent.variant.split
+	if count == 0 or not parent.record.model.Parent then
+		return
+	end
+	local config = parent.config
+	local biome, choice, shade = config:GetAttribute("Biome"), config:GetAttribute("Kind"), config:GetAttribute("Shade")
+	local turn = rng:NextNumber(0, math.pi * 2)
+	for index = 1, count do
+		local angle = turn + index / count * math.pi * 2
+		local spot = ground(floor.X + math.cos(angle) * 8, floor.Z + math.sin(angle) * 8)
+		if not spot or not reachable(floor, spot) then
+			spot = floor
+		end
+		local mini = makeSlime(biome, choice, "Mini", shade, floor, parent.record)
+		mini.home = spot
+		mini.nextHop = workspace:GetServerTimeNow() + 1
+		mini.lastTouch = workspace:GetServerTimeNow()
+		mini.config.Parent = folder
+		alive[mini] = true
+		task.delay(0.1, function()
+			if alive[mini] then
+				hop(mini, floor, spot, 0, 0.6, 7)
+			end
+		end)
+	end
+end
+
 local function reward(slime, floor, attacker)
+	task.defer(split, slime, floor)
+	Gates.kill(attacker, slime.home.Z)
 	local bonus = math.floor(slime.config:GetAttribute("MaxHealth") / 75)
 	CoinService.drop(attacker, floor, rng:NextInteger(1, 3) + bonus)
 end
@@ -12653,7 +13473,7 @@ local function damage(slime, amount, source, attacker, knock)
 
 	local away = flat(floor - source)
 	away = if away.Magnitude > 0.1 then away.Unit else Vector3.zero
-	knock = knock or 3
+	knock = (knock or 3) / Variants.weight(slime.segment, config:GetAttribute("Size"))
 	local to = floor
 	for _, share in { 1, 0.6, 0.3 } do
 		local spot = ground(floor.X + away.X * knock * share, floor.Z + away.Z * knock * share)
@@ -12840,6 +13660,172 @@ Players.PlayerRemoving:Connect(function(player)
 	playerSegment[player] = nil
 end)
 
+local function spit(slime, targets, now)
+	local config = slime.config
+	local origin = SlimeMotion.sample(config, now) + Vector3.new(0, slime.radius * 0.8, 0)
+	local best, nearest = nil, SPIT_RANGE
+	for _, entry in targets do
+		local distance = (entry.root.Position - origin).Magnitude
+		if distance < nearest and entry.root.Position.Z > SAFE_Z and not workspace:Raycast(origin, entry.root.Position - origin, params) then
+			best, nearest = entry, distance
+		end
+	end
+
+	if not slime.spitAt then
+		if best and now >= slime.nextSpit then
+			slime.spitAt = now + SPIT_WINDUP
+			config:SetAttribute("SpitAt", slime.spitAt)
+		end
+		return
+	end
+	if now < slime.spitAt then
+		return
+	end
+	slime.spitAt = nil
+	slime.nextSpit = now + math.max(3.4 - slime.segment * 0.2, 1.6) + rng:NextNumber(0, 0.8)
+	if not best then
+		return
+	end
+
+	-- aimed once, at where the player is now: moving dodges it
+	nextBlob += 1
+	local aim = best.root.Position
+	if slime.leads then
+		-- where they will be if they keep going
+		aim += flat(best.root.AssemblyLinearVelocity) * (nearest / SPIT_SPEED)
+		nearest = (aim - origin).Magnitude
+	end
+	local blob = {
+		id = nextBlob,
+		from = origin,
+		to = aim,
+		start = now,
+		duration = math.max(nearest / SPIT_SPEED, 0.15),
+		damage = SPIT_DAMAGE * Variants.damageBoost(slime.segment),
+		progress = 0,
+		color = Variants.shade(SlimeKinds[config:GetAttribute("Biome")][config:GetAttribute("Kind")].color, config:GetAttribute("Shade")),
+	}
+	blobs[blob] = true
+	spitRemote:FireAllClients(blob.id, blob.from, blob.to, blob.duration, blob.start, blob.color)
+end
+
+local function flyBlobs(targets, now)
+	for blob in blobs do
+		local goal = math.min((now - blob.start) / blob.duration, 1.8)
+		local previous = Variants.arc(blob.from, blob.to, blob.progress)
+		-- small steps so a fast blob cannot skip past anyone
+		local steps = math.max(math.ceil((goal - blob.progress) * blob.duration * SPIT_SPEED / 1.5), 1)
+		local from = blob.progress
+		for index = 1, steps do
+			local progress = from + (goal - from) * index / steps
+			local point = Variants.arc(blob.from, blob.to, progress)
+			local struck = nil
+			for _, entry in targets do
+				if (entry.root.Position - point).Magnitude < SPIT_REACH then
+					struck = entry
+					break
+				end
+			end
+			local wall = not struck and workspace:Raycast(previous, point - previous, params)
+			if struck then
+				AbilityCombat.hurt(struck.humanoid, blob.damage)
+			end
+			if struck or wall or progress >= 1.8 then
+				blobs[blob] = nil
+				local at = if wall then wall.Position else point
+				local floor = not struck and ground(at.X, at.Z)
+				local sticks = floor and math.abs(at.Y - floor.Y) < 8
+				if sticks then
+					table.insert(goo, { position = floor, expires = now + GOO_TIME })
+				end
+				splatRemote:FireAllClients(blob.id, at, if struck then struck.player.UserId else nil, blob.color, if sticks then GOO_TIME else nil)
+				break
+			end
+			previous = point
+		end
+		blob.progress = goal
+	end
+end
+
+local function slow(targets, now)
+	for index = #goo, 1, -1 do
+		if now >= goo[index].expires then
+			table.remove(goo, index)
+		end
+	end
+	for _, entry in targets do
+		local humanoid = entry.humanoid
+		local stuck = false
+		for _, puddle in goo do
+			local offset = entry.root.Position - puddle.position
+			if flat(offset).Magnitude < GOO_RADIUS and offset.Y < 5 then
+				stuck = true
+				break
+			end
+		end
+		local base = humanoid:GetAttribute("BaseSpeed")
+		if stuck and not base then
+			humanoid:SetAttribute("BaseSpeed", humanoid.WalkSpeed)
+			humanoid.WalkSpeed *= GOO_SLOW
+		elseif not stuck and base then
+			humanoid.WalkSpeed = base
+			humanoid:SetAttribute("BaseSpeed", nil)
+		end
+	end
+end
+
+-- crouch, then leap to where the player is heading
+local function pounce(slime, targets, now)
+	local config = slime.config
+	if slime.landing then
+		if now >= slime.landing then
+			slime.landing = nil
+			local here = config:GetAttribute("To")
+			for _, entry in targets do
+				local offset = entry.root.Position - here
+				if flat(offset).Magnitude < slime.radius + 3 and math.abs(offset.Y) < 7 then
+					slime.lastTouch = now
+					AbilityCombat.hurt(entry.humanoid, slime.damage * 1.5)
+				end
+			end
+		end
+		return
+	end
+	local from = config:GetAttribute("To")
+	if slime.crouch then
+		slime.nextHop = now + 1
+		if now < slime.crouch.at then
+			return
+		end
+		local entry = slime.crouch.entry
+		slime.crouch = nil
+		if not entry.root.Parent then
+			return
+		end
+		local goal = entry.root.Position + flat(entry.root.AssemblyLinearVelocity) * POUNCE_TIME
+		local to = ground(goal.X, goal.Z)
+		if to and flat(to - from).Magnitude < 50 then
+			hop(slime, from, to, 0, POUNCE_TIME, 11)
+			slime.landing = now + POUNCE_TIME
+			slime.nextHop = now + POUNCE_TIME + 0.6
+		end
+		return
+	end
+	if now < slime.nextPounce then
+		return
+	end
+	for _, entry in targets do
+		local distance = flat(entry.root.Position - from).Magnitude
+		if distance > 8 and distance < 36 and entry.root.Position.Z > SAFE_Z then
+			slime.crouch = { at = now + POUNCE_WINDUP, entry = entry }
+			slime.nextPounce = now + rng:NextNumber(3, 4.5)
+			slime.nextHop = now + 1
+			config:SetAttribute("PounceAt", slime.crouch.at)
+			return
+		end
+	end
+end
+
 local nextManage = 0
 local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt, burn = burn }
 
@@ -12851,6 +13837,9 @@ while true do
 	AbilityCombat.step(now, world)
 	BiomeEvents.step(seed, targets, now, world)
 	landslides(targets, now)
+	flyBlobs(targets, now)
+	slow(targets, now)
+	Gates.step(targets)
 
 	if now >= nextManage then
 		nextManage = now + 1
@@ -12861,13 +13850,19 @@ while true do
 		if now >= slime.nextHop then
 			think(slime, now, targets)
 		end
+		if slime.spitter then
+			spit(slime, targets, now)
+		end
+		if slime.pouncer then
+			pounce(slime, targets, now)
+		end
 		local position = SlimeMotion.sample(slime.config, now)
 		if now - slime.lastTouch >= CONTACT_COOLDOWN then
 			for _, entry in targets do
 				local offset = entry.root.Position - position
 				if flat(offset).Magnitude < slime.radius + 1.2 and math.abs(offset.Y) < 5 then
 					slime.lastTouch = now
-					AbilityCombat.hurt(entry.humanoid, CONTACT_DAMAGE)
+					AbilityCombat.hurt(entry.humanoid, slime.damage)
 				end
 			end
 		end
@@ -12882,7 +13877,7 @@ end
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="121">
+    <Item class="Folder" referent="127">
       <Properties>
         <string name="Name">Coins</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12904,7 +13899,7 @@ end
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">30fd29ac379e5e80cb1b1f7c00000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="122">
+      <Item class="ModuleScript" referent="128">
         <Properties>
           <string name="Name">CoinService</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13106,7 +14101,7 @@ return CoinService
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="123">
+    <Item class="Folder" referent="129">
       <Properties>
         <string name="Name">Pets</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13128,7 +14123,7 @@ return CoinService
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7993b3548666b5b9cb1b207000000000</UniqueId>
       </Properties>
-      <Item class="Script" referent="124">
+      <Item class="Script" referent="130">
         <Properties>
           <string name="Name">PetServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13351,7 +14346,7 @@ end)
           <UniqueId name="UniqueId">056044dce99f3d38cb1b207000000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="125">
+      <Item class="ModuleScript" referent="131">
         <Properties>
           <string name="Name">PetCombat</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13387,6 +14382,9 @@ folder.Parent = workspace
 
 local pets = {}
 local states = {}
+local bodies = {} -- the root each pet belongs to; a new one means a respawn
+local away = {} -- when each owner stopped being alive
+local LINGER = 0.8 -- the death screen covers the pet before it goes
 
 local function flat(vector)
 	return Vector3.new(vector.X, 0, vector.Z)
@@ -13532,6 +14530,11 @@ function PetCombat.step(targets, now, world)
 	local present = {}
 	for _, entry in targets do
 		local player, root = entry.player, entry.root
+		if bodies[player] and bodies[player] ~= root then
+			discard(player)
+			states[player] = nil
+		end
+		bodies[player] = root
 		local value = player:GetAttribute("Pet")
 		if not value then
 			continue
@@ -13572,8 +14575,14 @@ function PetCombat.step(targets, now, world)
 	end
 
 	for player in pets do
-		if not present[player] then
-			discard(player)
+		if present[player] then
+			away[player] = nil
+		else
+			away[player] = away[player] or now
+			if now - away[player] >= LINGER then
+				discard(player)
+				away[player] = nil
+			end
 		end
 	end
 end
@@ -13581,6 +14590,8 @@ end
 Players.PlayerRemoving:Connect(function(player)
 	discard(player)
 	states[player] = nil
+	bodies[player] = nil
+	away[player] = nil
 end)
 
 return PetCombat
@@ -13590,7 +14601,7 @@ return PetCombat
           <UniqueId name="UniqueId">0b234df6be39a79acb1b27bd00000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="126">
+      <Item class="ModuleScript" referent="132">
         <Properties>
           <string name="Name">PetState</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13637,7 +14648,7 @@ return PetState
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="127">
+    <Item class="Folder" referent="133">
       <Properties>
         <string name="Name">Weapons</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13659,7 +14670,7 @@ return PetState
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">29c25e3ac98847c2cb1b286600000001</UniqueId>
       </Properties>
-      <Item class="Script" referent="128">
+      <Item class="Script" referent="134">
         <Properties>
           <string name="Name">WeaponServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13736,6 +14747,7 @@ local function publish(player, session)
 	table.sort(list)
 	player:SetAttribute("Weapons", table.concat(list, ";"))
 	player:SetAttribute("Weapon", session.equipped)
+	player:SetAttribute("WeaponsLoaded", session.loaded)
 	hold(player)
 end
 
@@ -13853,7 +14865,7 @@ end)
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="129">
+    <Item class="Folder" referent="135">
       <Properties>
         <string name="Name">Abilities</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13875,7 +14887,7 @@ end)
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">3f2311db564b8ef8cb1bd75800000001</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="130">
+      <Item class="ModuleScript" referent="136">
         <Properties>
           <string name="Name">AbilityCombat</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14045,7 +15057,7 @@ return AbilityCombat
           <UniqueId name="UniqueId">40681e42eb164be3cb1bd75800000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="131">
+      <Item class="Script" referent="137">
         <Properties>
           <string name="Name">AbilityServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14234,7 +15246,7 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="ServerStorage" referent="132">
+  <Item class="ServerStorage" referent="138">
     <Properties>
       <string name="Name">ServerStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14247,7 +15259,7 @@ end)
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039c</UniqueId>
     </Properties>
-    <Item class="Folder" referent="133">
+    <Item class="Folder" referent="139">
       <Properties>
         <string name="Name">.build</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14269,7 +15281,7 @@ end)
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef1</UniqueId>
       </Properties>
-      <Item class="Script" referent="134">
+      <Item class="Script" referent="140">
         <Properties>
           <string name="Name">notes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14294,7 +15306,7 @@ end)
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef2</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="135">
+      <Item class="Script" referent="141">
         <Properties>
           <string name="Name">task</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14320,7 +15332,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       </Item>
     </Item>
   </Item>
-  <Item class="ServiceVisibilityService" referent="136">
+  <Item class="ServiceVisibilityService" referent="142">
     <Properties>
       <string name="Name">ServiceVisibilityService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14336,7 +15348,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <BinaryString name="VisibleServices"><![CDATA[AQAAAAIQAAAAVm9pY2VDaGF0U2VydmljZQ==]]></BinaryString>
     </Properties>
   </Item>
-  <Item class="Teams" referent="137">
+  <Item class="Teams" referent="143">
     <Properties>
       <string name="Name">Teams</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14350,7 +15362,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c0</UniqueId>
     </Properties>
   </Item>
-  <Item class="TestService" referent="138">
+  <Item class="TestService" referent="144">
     <Properties>
       <string name="Name">TestService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14373,7 +15385,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c1</UniqueId>
     </Properties>
   </Item>
-  <Item class="UGCAvatarService" referent="139">
+  <Item class="UGCAvatarService" referent="145">
     <Properties>
       <string name="Name">UGCAvatarService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14387,7 +15399,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c2</UniqueId>
     </Properties>
   </Item>
-  <Item class="VideoService" referent="140">
+  <Item class="VideoService" referent="146">
     <Properties>
       <string name="Name">VideoService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14401,7 +15413,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003e7</UniqueId>
     </Properties>
   </Item>
-  <Item class="VoiceChatService" referent="141">
+  <Item class="VoiceChatService" referent="147">
     <Properties>
       <string name="Name">VoiceChatService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14419,7 +15431,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <token name="UseAudioApi">2</token>
     </Properties>
   </Item>
-  <Item class="BranchService" referent="142">
+  <Item class="BranchService" referent="148">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14435,7 +15447,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000edd</UniqueId>
     </Properties>
   </Item>
-  <Item class="PermissionsService" referent="143">
+  <Item class="PermissionsService" referent="149">
     <Properties>
       <string name="Name">PermissionsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>

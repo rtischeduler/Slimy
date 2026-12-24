@@ -48,6 +48,32 @@ local targets = {
 	SunRaysEffect = effect("SunRaysEffect"),
 }
 
+local skyModule = Map:WaitForChild("SkyboxIds", 10)
+local skies = if skyModule then require(skyModule) else {}
+local sky = effect("Sky")
+
+local function setSky(biome)
+	local faces = skies[biome]
+	if not faces then
+		return
+	end
+	sky.SkyboxOrientation = Vector3.zero
+	sky.StarCount = 0
+	for face, id in faces do
+		sky["Skybox" .. face] = "rbxassetid://" .. id
+	end
+end
+
+task.spawn(function()
+	local images = {}
+	for _, faces in skies do
+		for _, id in faces do
+			table.insert(images, "rbxassetid://" .. id)
+		end
+	end
+	game:GetService("ContentProvider"):PreloadAsync(images)
+end)
+
 local function apply(preset, instant)
 	for key, goal in preset do
 		local instance = targets[key]
@@ -79,6 +105,16 @@ while true do
 		local biome = MapGenerator.biomeName(seed, point.Z)
 		if biome ~= current then
 			apply(BiomeLighting[biome], current == nil)
+			if current == nil then
+				setSky(biome)
+			else
+				-- swap halfway through the lighting tween
+				task.delay(TRANSITION.Time / 2, function()
+					if current == biome then
+						setSky(biome)
+					end
+				end)
+			end
 			current = biome
 		end
 	end

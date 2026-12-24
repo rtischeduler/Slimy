@@ -20,6 +20,9 @@ folder.Parent = workspace
 
 local pets = {}
 local states = {}
+local bodies = {} -- the root each pet belongs to; a new one means a respawn
+local away = {} -- when each owner stopped being alive
+local LINGER = 0.8 -- the death screen covers the pet before it goes
 
 local function flat(vector)
 	return Vector3.new(vector.X, 0, vector.Z)
@@ -165,6 +168,11 @@ function PetCombat.step(targets, now, world)
 	local present = {}
 	for _, entry in targets do
 		local player, root = entry.player, entry.root
+		if bodies[player] and bodies[player] ~= root then
+			discard(player)
+			states[player] = nil
+		end
+		bodies[player] = root
 		local value = player:GetAttribute("Pet")
 		if not value then
 			continue
@@ -205,8 +213,14 @@ function PetCombat.step(targets, now, world)
 	end
 
 	for player in pets do
-		if not present[player] then
-			discard(player)
+		if present[player] then
+			away[player] = nil
+		else
+			away[player] = away[player] or now
+			if now - away[player] >= LINGER then
+				discard(player)
+				away[player] = nil
+			end
 		end
 	end
 end
@@ -214,6 +228,8 @@ end
 Players.PlayerRemoving:Connect(function(player)
 	discard(player)
 	states[player] = nil
+	bodies[player] = nil
+	away[player] = nil
 end)
 
 return PetCombat

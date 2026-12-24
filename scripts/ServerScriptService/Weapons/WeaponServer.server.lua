@@ -59,6 +59,7 @@ local function publish(player, session)
 	table.sort(list)
 	player:SetAttribute("Weapons", table.concat(list, ";"))
 	player:SetAttribute("Weapon", session.equipped)
+	player:SetAttribute("WeaponsLoaded", session.loaded)
 	hold(player)
 end
 

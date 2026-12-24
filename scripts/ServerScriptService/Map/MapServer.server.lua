@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Map = ReplicatedStorage:WaitForChild("Map")
+local Variants = require(game:GetService("ReplicatedStorage"):WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
 local Config = require(Map:WaitForChild("MapConfig"))
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local ProgressStore = require(script.Parent:WaitForChild("ProgressStore"))
@@ -170,6 +171,30 @@ local function isHeld(index)
 	return false
 end
 
+-- once per visit: nobody starts past what their best weapon could have opened
+local function checkProgress(player)
+	if player:GetAttribute("ProgressChecked") then
+		return
+	end
+	local deadline = os.clock() + 10
+	while player.Parent and not player:GetAttribute("WeaponsLoaded") and os.clock() < deadline do
+		task.wait(0.1)
+	end
+	if not player:GetAttribute("WeaponsLoaded") then
+		return -- never set anyone back on a guess
+	end
+	local best = 1
+	for tier in string.gmatch(player:GetAttribute("Weapons") or "", ":(%d+)") do
+		best = math.max(best, tonumber(tier))
+	end
+	local segment = Config.ChunkLength * Config.ChunksPerBiome
+	local limit = Variants.reach(best)
+	if ProgressStore.furthest(player) // segment > limit then
+		ProgressStore.setBack(player, limit * segment + 30)
+	end
+	player:SetAttribute("ProgressChecked", true)
+end
+
 local function sendToSaved(player, character)
 	placed[player] = nil
 	local root = character:WaitForChild("HumanoidRootPart", 10)
@@ -184,6 +209,7 @@ local function sendToSaved(player, character)
 	while player.Parent and not ProgressStore.furthest(player) do
 		task.wait(0.1)
 	end
+	checkProgress(player)
 	if player.Character ~= character or not root.Parent then
 		return
 	end
@@ -203,6 +229,7 @@ local function sendToSaved(player, character)
 	root.Anchored = false
 	root.AssemblyLinearVelocity = Vector3.zero
 	placed[player] = character
+	character:SetAttribute("Placed", true)
 	task.wait(2)
 	if player.Character == character then
 		held[player] = nil
