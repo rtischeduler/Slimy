@@ -16,8 +16,6 @@ on:
         description: "Optional place ID; skips the universe lookup"
         required: false
         type: string
-  schedule:
-    - cron: "0 */6 * * *" # every 6 hours; delete this block for manual-only
 
 permissions:
   contents: write
@@ -71,7 +69,7 @@ jobs:
         env:
           ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
           PLACE_ID: ${{ steps.place.outputs.place_id }}
-          USE_PUBLISHED: ${{ github.event_name == 'schedule' || inputs.published }}
+          USE_PUBLISHED: ${{ inputs.published }}
         run: |
           set -euo pipefail
           DELIVERY="https://apis.roblox.com/asset-delivery-api/v1/assetId/$PLACE_ID"
