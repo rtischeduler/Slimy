@@ -21,10 +21,15 @@ def http(url, data=None, headers=None, key=True):
     raise SystemExit(f"Gave up on {url}")
 
 def creator():
-    universe = os.environ["UNIVERSE_ID"]
-    game = json.loads(http(f"https://games.roblox.com/v1/games?universeIds={universe}", key=False))["data"][0]
-    owner = game["creator"]
-    return {"groupId" if owner["type"] == "Group" else "userId": str(owner["id"])}
+    """Upload as whoever owns the place (a user or a group)."""
+    place = os.environ["PLACE_ID"]
+    owner = json.loads(http(f"{API}/assets/v1/assets/{place}"))["creationContext"]["creator"]
+    found = {k: str(v) for k, v in owner.items() if k in ("userId", "groupId") and str(v) not in ("", "0")}
+    if not found:
+        raise SystemExit(f"Could not read the owner of place {place}: {owner}")
+    print(f"Uploading as {found}")
+    return found
+
 
 def start_upload(name, png, owner):
     mark = uuid.uuid4().hex
@@ -93,4 +98,8 @@ def main():
     print(f"Uploaded {uploaded} new image(s); {len(saved)} IDs stored")
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as e:
+        print("::error::" + str(e).replace("\n", " "))
+        raise

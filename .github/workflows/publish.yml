@@ -114,7 +114,7 @@ jobs:
         if: ${{ !inputs.dry_run }}
         env:
           ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
-          UNIVERSE_ID: ${{ steps.place.outputs.universe_id }}
+          PLACE_ID: ${{ steps.place.outputs.place_id }}
         run: python3 tools/upload_skyboxes.py
 
       - name: Save skybox IDs
