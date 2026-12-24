@@ -6,6 +6,9 @@ local GameAudio = require(ReplicatedStorage:WaitForChild("GameAudio"))
 local SOUNDS = {
 	Swing = { id = 123796710194563, volume = 0.6, cooldown = 0 },
 	Hit = { id = 136811265205147, volume = 0.7, cooldown = 0.05 },
+	Click = { id = 124993589864467, volume = 0.5, cooldown = 0.05, pitch = 1, spread = 0.04 },
+	Hover = { id = 124993589864467, volume = 0.25, cooldown = 0.05, pitch = 1.45, spread = 0.04 },
+	Close = { id = 124993589864467, volume = 0.5, cooldown = 0.05, pitch = 0.7, spread = 0.04 },
 }
 local LOWEST, HIGHEST = 0.9, 1.12
 
@@ -29,11 +32,11 @@ task.spawn(function()
 end)
 
 function Sfx.play(name, at)
-	GameAudio.play(templates[name], {
-		at = at,
-		pitch = random:NextNumber(LOWEST, HIGHEST),
-		cooldown = SOUNDS[name].cooldown,
-	})
+	local info = SOUNDS[name]
+	local pitch = if info.pitch
+		then info.pitch * random:NextNumber(1 - info.spread, 1 + info.spread)
+		else random:NextNumber(LOWEST, HIGHEST)
+	GameAudio.play(templates[name], { at = at, pitch = pitch, cooldown = info.cooldown })
 end
 
 return Sfx
