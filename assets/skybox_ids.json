@@ -1,0 +1,470 @@
+{
+ "Autumn_Bk": {
+  "decal": "120693807313757",
+  "image": "116786219237531",
+  "operation": "operations/af87c8c9-98f2-43dc-b547-b616e9adc48e",
+  "sha256": "a6a1a5ea838dddd47ef3e2525d0b5978341c1119177f06aca67838c71a62ef3a"
+ },
+ "Autumn_Dn": {
+  "decal": "95368246092783",
+  "image": "127072328323135",
+  "operation": "operations/8f63794c-edbd-435c-91e0-1c1ed69e8951",
+  "sha256": "6934aca6627bdf0462fc6c33760c134994abb541b8550e101e10063b41a81896"
+ },
+ "Autumn_Ft": {
+  "decal": "108532264985435",
+  "image": "91463251255661",
+  "operation": "operations/75941d7b-8f0d-4bd0-90a4-4c06ee6e2ad0",
+  "sha256": "411ba407d55b7c704cf88121ee7c982d45df6263f64ee9da5332cc60cc2d00dc"
+ },
+ "Autumn_Lf": {
+  "decal": "131484549823436",
+  "image": "102888895786950",
+  "operation": "operations/2457301f-3079-4248-be24-6427933919d3",
+  "sha256": "b3485cbeac9aca223a92cb546063032d2925ef4ac0974704fa7dd02b45e13382"
+ },
+ "Autumn_Rt": {
+  "decal": "139095482070764",
+  "image": "75102168012351",
+  "operation": "operations/2eb56675-ab13-41c6-91bf-101ff069774c",
+  "sha256": "58a589e838668e54014de23edb5be0442a19887d86e97afbea89a5d42a73c505"
+ },
+ "Autumn_Up": {
+  "decal": "79387208275467",
+  "image": "77268631097649",
+  "operation": "operations/aa62cf27-e299-4c8b-99c6-7b17002e57ba",
+  "sha256": "dd4fb9f0910937219303eeaf8b2bcbd2b34f34ed853b330fa97785ffaba3fa3a"
+ },
+ "Beach_Bk": {
+  "decal": "95203135231025",
+  "image": "126783193533153",
+  "operation": "operations/25717d01-02b0-4349-b5cd-72a05cbed5ea",
+  "sha256": "dfd3384a863d6bd88c97509422fc525e6e629c5c8d80102e414da763e3478234"
+ },
+ "Beach_Dn": {
+  "decal": "72054166595605",
+  "image": "128896596447988",
+  "operation": "operations/552366f8-5bd6-48f6-af1f-283df87cb4a4",
+  "sha256": "379d7f787b9fa86b62374d1fbcc266025a120742e39e1dc8b551a00f6c753752"
+ },
+ "Beach_Ft": {
+  "decal": "80148985584994",
+  "image": "84560497697944",
+  "operation": "operations/cecee357-a3d6-4326-89e0-ef85da87a680",
+  "sha256": "04f048592eeedf3b1be6c2139932303d554167001347c7fe7c478f3305ac8abc"
+ },
+ "Beach_Lf": {
+  "decal": "81754713375401",
+  "image": "102776673069783",
+  "operation": "operations/cbf29a61-1a5c-401f-8dab-c156d4fca987",
+  "sha256": "d8c437f1efa46280ca0f22d2d99b2baa8084c6124d93530bbc3a8baee8ab8314"
+ },
+ "Beach_Rt": {
+  "decal": "98651618704970",
+  "image": "104723473088949",
+  "operation": "operations/e641cdd0-e171-4595-a30a-ab40e65b231e",
+  "sha256": "39809d7af01c9f6112feb0c0d9331a0fd1798e66ffde6460b0533884fbb4cfa6"
+ },
+ "Beach_Up": {
+  "decal": "128802424295891",
+  "image": "133674076292151",
+  "operation": "operations/9e6d9405-07f4-4c04-9756-a17203d1aa6a",
+  "sha256": "3c8d50d471e4762d1376ac8a179a2f6c1983004feebafbb97af9298b366c1120"
+ },
+ "CandyLand_Bk": {
+  "decal": "81602244080304",
+  "image": "136319558171938",
+  "operation": "operations/6f73095c-fff8-46c1-a9f7-6656bf5291c0",
+  "sha256": "1847e4fd30e91c79dfd40c12617cbeded30bd049522cbd7b3b212943e1ff00cb"
+ },
+ "CandyLand_Dn": {
+  "decal": "86046883129700",
+  "image": "134057460154458",
+  "operation": "operations/35dcec81-331e-493b-9075-281f978f5b17",
+  "sha256": "eda5b8ccbc6a7c5bedeee5c28c4839698e68b567bb8097bd3ad26ea875793887"
+ },
+ "CandyLand_Ft": {
+  "decal": "104163602899150",
+  "image": "113974727043860",
+  "operation": "operations/aeb9f204-e1e0-4901-b667-7abf422c3f7e",
+  "sha256": "cfdf1b1344c9799582cd87ba662fc10645fdfa5cc7bd3e975094650c7e04a2e8"
+ },
+ "CandyLand_Lf": {
+  "decal": "136790981435305",
+  "image": "125985564602699",
+  "operation": "operations/de1ae0c1-48bf-4b74-9db4-215be283bad6",
+  "sha256": "3ec7f021d2eb82a0cdc23ade2bbdb80903e69679bacc944b33dcd2affb991605"
+ },
+ "CandyLand_Rt": {
+  "decal": "83620140587388",
+  "image": "108921490329499",
+  "operation": "operations/85dddc08-9452-4d35-a07a-2350292e1a52",
+  "sha256": "79abfe890e5a2b40860fc5d1272f7b199083645bbb6626699aa2eab4055f2b13"
+ },
+ "CandyLand_Up": {
+  "decal": "137676264795186",
+  "image": "120384797548028",
+  "operation": "operations/bf23f178-55ff-415f-bab4-988d84b7be68",
+  "sha256": "9cfc3dbd47bfce41706529fb26c63ea6a3274e9e56f6da84ef0cb363b2924955"
+ },
+ "CherryBlossom_Bk": {
+  "decal": "125470106598537",
+  "image": "113376147500812",
+  "operation": "operations/eb0af665-70d7-4eb6-b039-46fcd89b0ae9",
+  "sha256": "d04ffa49f0a78f370864e189d0c2750954698bdb811988da67419b47b9848223"
+ },
+ "CherryBlossom_Dn": {
+  "decal": "122235396807861",
+  "image": "140661263005938",
+  "operation": "operations/25a9c797-795c-44ad-9ebd-fb167e1d3fc9",
+  "sha256": "ea752a74f43eeb77ff2a5b05af7593d1f8ae700d8d3c66e89f0429620c043cda"
+ },
+ "CherryBlossom_Ft": {
+  "decal": "107128545412364",
+  "image": "97244364378494",
+  "operation": "operations/e6ce212f-da3b-4563-b0d8-d3972c012f8e",
+  "sha256": "69778ab5889b25c78a293b5251099232020ad5ce0123c3110ffc26877216878d"
+ },
+ "CherryBlossom_Lf": {
+  "decal": "90807422534119",
+  "image": "107654044867159",
+  "operation": "operations/15222276-b78b-4d4e-93b7-5f7a81fd6191",
+  "sha256": "2e8a3e614944ec47fe1774f13dcd6b97bdf6962d2115d085f944f0d60a0caea2"
+ },
+ "CherryBlossom_Rt": {
+  "decal": "96390367095077",
+  "image": "76799399741490",
+  "operation": "operations/9fa3f0aa-58ac-48d7-850a-2c5f9b711514",
+  "sha256": "d6d57307d679dd49360e46effea97d3352222a4db7ba8fa5f9f164bbe994b0f9"
+ },
+ "CherryBlossom_Up": {
+  "decal": "82501383076118",
+  "image": "80003185150902",
+  "operation": "operations/dc430f0d-bbc4-4e39-a248-cbe5c3c4afb1",
+  "sha256": "7cdab48c46b1a11b23bb3d9e263e01599ba0bbe7a6671f920e6ad36d078677cd"
+ },
+ "CrystalCaves_Bk": {
+  "decal": "102352018695448",
+  "image": "114586406529471",
+  "operation": "operations/9d9d3781-1813-4fe7-a19d-381756fce13e",
+  "sha256": "39d6c94d27d62df0cd3ba487996983b853e1280a0aca780ba238077a0c9db3cf"
+ },
+ "CrystalCaves_Dn": {
+  "decal": "100102942151970",
+  "image": "122700506832325",
+  "operation": "operations/6f57703f-2e9a-4f85-a20b-01a51437091e",
+  "sha256": "e69a6cfa5e54bf2c89fff2094089ed12ba59ea37ae8e65772528ebe0fdbb3bbb"
+ },
+ "CrystalCaves_Ft": {
+  "decal": "90367717369530",
+  "image": "93794838228262",
+  "operation": "operations/e2177847-475c-4713-af3a-6bef4423bd14",
+  "sha256": "49122ee422016fe60a66871de6e649454d70698e72eba297f36b56b95e701a5c"
+ },
+ "CrystalCaves_Lf": {
+  "decal": "137967860218294",
+  "image": "82609659839281",
+  "operation": "operations/e3ddc7e8-96cf-436d-aae8-f51084908641",
+  "sha256": "0914d21c867f48e7198aea05b9a9106dd489bf086e275daee0e927c9de0b3eee"
+ },
+ "CrystalCaves_Rt": {
+  "decal": "91588598539269",
+  "image": "105579142742441",
+  "operation": "operations/a328078a-90b8-42de-9986-3cc1dfa02012",
+  "sha256": "797fada7ff1b02644716c5206af1c48a3661956d684dd39e2e4ca7bda2879aac"
+ },
+ "CrystalCaves_Up": {
+  "decal": "129807355206992",
+  "image": "136139665254966",
+  "operation": "operations/1d86302b-e68d-434a-851d-4e426a316f2b",
+  "sha256": "8f23e6123751ca416f3c341e2c21ea11cc4abacd82e1c8abfb9bd34df7736c38"
+ },
+ "Desert_Bk": {
+  "decal": "107357675804447",
+  "image": "129936416277057",
+  "operation": "operations/a128b069-91ff-4b35-8d0f-b452bfdb25dc",
+  "sha256": "7b93c41c0951d95c6e5a13131796f06374e7519aaacca39ae20480d881682163"
+ },
+ "Desert_Dn": {
+  "decal": "109309110057360",
+  "image": "83030909038440",
+  "operation": "operations/1aaadae0-2802-4043-8469-04e8985f8bf3",
+  "sha256": "41334f48e8784446f284d134682a03c7e6529263b88279b8c9babaed0c3fd3c1"
+ },
+ "Desert_Ft": {
+  "decal": "106514457258379",
+  "image": "72908324416172",
+  "operation": "operations/d98c4c6d-d57b-4c5c-8b92-5c65bf3ce89a",
+  "sha256": "4301d155540d47e5d3223a0d12128b319dced1a3a022b150468d2bb0eae1f800"
+ },
+ "Desert_Lf": {
+  "decal": "78506515542965",
+  "image": "140131545442094",
+  "operation": "operations/37d7651e-b334-46cd-9b05-4d392218452c",
+  "sha256": "fa508957481d9a500bf28824e3c5b0de398a1f2948d3d7f5d3f914aab5b68e2b"
+ },
+ "Desert_Rt": {
+  "decal": "81944171129871",
+  "image": "139393604761598",
+  "operation": "operations/ae1dbac5-b789-4f43-86e7-315f256d9716",
+  "sha256": "b6b8be6bd91e6cf22fc50dcd6084d6d7d9b5f00a4715619d68b870a7a4b25051"
+ },
+ "Desert_Up": {
+  "decal": "119816859714448",
+  "image": "92820561463974",
+  "operation": "operations/6aff3ec9-3de0-43de-bd1b-ce6e36343704",
+  "sha256": "df83412f37b2a79c9ec046a8ac084a85053dc1d6c58a55860913b47b67f3af08"
+ },
+ "Forest_Bk": {
+  "decal": "128264514837225",
+  "image": "76125636247693",
+  "operation": "operations/6bea53a6-73a3-4d0c-8e5c-ce52e1e617a6",
+  "sha256": "b94e623ead85772c6d203e3aa4e78ec5ef79eeaa0ebbb5c03626673892f11610"
+ },
+ "Forest_Dn": {
+  "decal": "71161260987285",
+  "image": "116680257141672",
+  "operation": "operations/a18d6559-fd62-4b7e-a7e6-c34ec46e940f",
+  "sha256": "45cf623cece559a118c2735ef744ccaeada1fe6f18c7c130b9e69daeb8b83e56"
+ },
+ "Forest_Ft": {
+  "decal": "92588483743814",
+  "image": "128044540235083",
+  "operation": "operations/2ae95441-47e9-4e7d-9c8d-d3aed44930fe",
+  "sha256": "7b0876a84603d9d1e8ba1ae4302af2a61a374f161625979c7ce731fa7ad18238"
+ },
+ "Forest_Lf": {
+  "decal": "138837394054990",
+  "image": "115692824014043",
+  "operation": "operations/61668d20-420a-445a-8634-2684177b2637",
+  "sha256": "3fcfa1f667d3b112fe5eacf91291cb17ebe53f26b213939cfd33156277b1b978"
+ },
+ "Forest_Rt": {
+  "decal": "76823777935074",
+  "image": "92527155761270",
+  "operation": "operations/e1798afb-587b-4a8c-807d-74058feb4171",
+  "sha256": "901aabe4f022b3d1b5a127891a8e711566628215a68bec3dd93762182d546d15"
+ },
+ "Forest_Up": {
+  "decal": "108962845719867",
+  "image": "78989669229135",
+  "operation": "operations/b53be763-b5c7-4a06-9563-bb396551fccb",
+  "sha256": "444ea32f15d50f385214e16bd2de66dae54f47d583a02645e70d2deecd605bfa"
+ },
+ "Meadow_Bk": {
+  "decal": "100503604573485",
+  "image": "73209585413086",
+  "operation": "operations/0176c8ab-9817-4e51-9851-8e1f93021231",
+  "sha256": "dc178efd36d732214f3da82bca82a2e19f0200fb0084b2fed1676c3e5bc187f8"
+ },
+ "Meadow_Dn": {
+  "decal": "121921695968145",
+  "image": "112528691000711",
+  "operation": "operations/8b738357-30db-4f54-95e5-86563b0c3849",
+  "sha256": "9d6259c4fcf01bc36cd626b3f6f968c6a2d9a08881ec81f898fb9a2240e47c4d"
+ },
+ "Meadow_Ft": {
+  "decal": "114647533343410",
+  "image": "85644545446184",
+  "operation": "operations/0c289c27-99e8-4405-9e0d-2b8c81dbf728",
+  "sha256": "2468a8b02b166eed5b074c6af8ba7f29c9111ab68c8777193528ba9fcb5423f1"
+ },
+ "Meadow_Lf": {
+  "decal": "95998333980132",
+  "image": "98264105722044",
+  "operation": "operations/ff287eca-ce7c-4bac-8e3c-d55d13d8a049",
+  "sha256": "6e46a9e20c5eb9995116ee4596d74fcf7f6873ef36f1118a0a428049e35d8daf"
+ },
+ "Meadow_Rt": {
+  "decal": "83933777939809",
+  "image": "77504960021073",
+  "operation": "operations/8ecba1f9-bb94-465b-8455-cd373f8f02ea",
+  "sha256": "2d7d39fb4a0f80a1c9b3e9243bc8aad711a7c5d7af9a8c901b2d65b2848f17a6"
+ },
+ "Meadow_Up": {
+  "decal": "108902398489625",
+  "image": "109494749109446",
+  "operation": "operations/58c54b5b-b61d-49b9-8006-1430e7de7993",
+  "sha256": "99af7c8a446cda43023f563bfa7e4b1b249435d2f01179fa652b49a63e856f2c"
+ },
+ "MushroomGrove_Bk": {
+  "decal": "78052842473925",
+  "image": "129495271398572",
+  "operation": "operations/393027a1-58f0-488f-97b6-c6ce2ec5a031",
+  "sha256": "6d2ff252057715bcf03605c6685c64de3f328627fe4f7fc786e4a5c599c047d4"
+ },
+ "MushroomGrove_Dn": {
+  "decal": "101267677588102",
+  "image": "121785474603005",
+  "operation": "operations/6a700af7-b888-4eb8-bf1f-446a2379dd93",
+  "sha256": "5525fdc1421043923ec73d1306bb1b576065e3be4c40a95bf2bd524be385cb76"
+ },
+ "MushroomGrove_Ft": {
+  "decal": "77073469912584",
+  "image": "137533165795066",
+  "operation": "operations/77b6a0be-a5d5-4593-9e65-a33f0db2e74b",
+  "sha256": "021ee504c6defe6b9c7cf8b9d464235167b0756ed29cfd34dfe951e38bbbd49f"
+ },
+ "MushroomGrove_Lf": {
+  "decal": "86100403581138",
+  "image": "123891681953932",
+  "operation": "operations/096300fe-3a12-4681-acd8-e2308cd1e711",
+  "sha256": "ec9fdc49d98f593c2e72ca8ce99476b27f1c5f01dcc6179f28062833b3a4d467"
+ },
+ "MushroomGrove_Rt": {
+  "decal": "91877698789337",
+  "image": "126497075725151",
+  "operation": "operations/4d0df5ee-ceab-493c-91e1-7939b3939137",
+  "sha256": "569aca32ffdad3d76741f0841ece4e47b81797b8dd9b2968cbb8a381ec2131c0"
+ },
+ "MushroomGrove_Up": {
+  "decal": "86596308742402",
+  "image": "87952327509685",
+  "operation": "operations/2fd93564-d8ec-4f8a-a169-146b6dde6648",
+  "sha256": "139816f6933d419eaf34d5aa8b1191acb7cab2d365a8fe29e10012051b015757"
+ },
+ "Peaks_Bk": {
+  "decal": "137621973567572",
+  "image": "95012640988652",
+  "operation": "operations/f5a132c1-696f-4e23-a732-1427c98d7164",
+  "sha256": "4bff8e182903ddf854e7588a55d14396e33d577b3726e9f04c1b347953874209"
+ },
+ "Peaks_Dn": {
+  "decal": "72862666986608",
+  "image": "72667113329141",
+  "operation": "operations/25ba195c-b4f6-4262-96ce-17ed76bfca9c",
+  "sha256": "40c03dc3398f6a883830f4da536292e95de1b9feb0c86406b86f9c794b0b54aa"
+ },
+ "Peaks_Ft": {
+  "decal": "74395298947430",
+  "image": "97654070828874",
+  "operation": "operations/80861cdb-ab43-42f8-946a-725bb33b0679",
+  "sha256": "65107c21f6cb446ca93a9074e4e263c4aca3dca5a7ad384f3afef5b2baa3d56a"
+ },
+ "Peaks_Lf": {
+  "decal": "102929480033261",
+  "image": "78381830284119",
+  "operation": "operations/213c7af2-e699-4de6-8943-8f90951b0235",
+  "sha256": "4095eda5839f262a5a3c71951d01511c8d7b3963a25f293bef90e6d6ae91aa77"
+ },
+ "Peaks_Rt": {
+  "decal": "95809849507315",
+  "image": "124105557568717",
+  "operation": "operations/5bb1e66a-84a5-4bae-ae13-15f7735f90c8",
+  "sha256": "96731adbb180e1e2ddce4c7da155bf3379718057485967b698cfbba0b7674480"
+ },
+ "Peaks_Up": {
+  "decal": "120211729353423",
+  "image": "110228688548458",
+  "operation": "operations/5ff867a4-9ac7-465f-b727-52daf305d40d",
+  "sha256": "781444699bdd6b884682bcdf34eda12969e76ddc9ed7ebeebf14f6ec7ab5786a"
+ },
+ "Snowfield_Bk": {
+  "decal": "116860835319126",
+  "image": "99296778171771",
+  "operation": "operations/e2cb8082-a9fd-4b87-a712-82412063cad7",
+  "sha256": "a7a264a9634a6c0cc8f671f0df6e5f142e2f41e74201db64865848d082443893"
+ },
+ "Snowfield_Dn": {
+  "decal": "121662331210869",
+  "image": "140045551540079",
+  "operation": "operations/166a55fb-2e55-4d3a-9231-46fe68a56496",
+  "sha256": "843276547929776eb36dcd3c3424da43808602e6dc5cc816a31cb4e079b470e3"
+ },
+ "Snowfield_Ft": {
+  "decal": "106216339062037",
+  "image": "111086144306568",
+  "operation": "operations/e76d6277-b2bd-41d2-85d6-c16d884317ff",
+  "sha256": "6ab0d004437d0141dc0ce5495e240a81334233c94434e6897d6c16aef013a75e"
+ },
+ "Snowfield_Lf": {
+  "decal": "79711402353001",
+  "image": "84469850972467",
+  "operation": "operations/6dd81f50-5cd2-443e-b9e0-e5f5003bd5d6",
+  "sha256": "4a9468404841a472f69f488e4133e8743fcae873bbb11fb727cd4c1e91eace71"
+ },
+ "Snowfield_Rt": {
+  "decal": "87097022406651",
+  "image": "71710019851129",
+  "operation": "operations/991100c7-5c36-471b-8f24-55a63a8ab634",
+  "sha256": "d024bdbefcaefb69c628d20d14dfaee0bfa7c1f4fc1af9cfb3c90c5980434be2"
+ },
+ "Snowfield_Up": {
+  "decal": "73578301509287",
+  "image": "89981775970497",
+  "operation": "operations/3db8d41a-6dfb-4d16-9cbd-7994a3cea5b4",
+  "sha256": "561fd4ad03bdb30fbe402e294e5af882581f2d01774921e92d6769545b1d31ac"
+ },
+ "Swamp_Bk": {
+  "decal": "75470955793609",
+  "image": "105935361624753",
+  "operation": "operations/256ecdbd-37ac-4a99-b936-f12ea37edfc4",
+  "sha256": "d8969c922c348c05fc67184fa6bb0183df410f6dd769f13d0441f10201ed6267"
+ },
+ "Swamp_Dn": {
+  "decal": "89293004473049",
+  "image": "89052329967961",
+  "operation": "operations/a7fbb808-823b-49c5-be75-2f99f97f7e47",
+  "sha256": "0737dfdef2565c16b7a7c2c5fd190c9674ab8b79bccf1649b06f95cb9defb4d3"
+ },
+ "Swamp_Ft": {
+  "decal": "129978179270585",
+  "image": "112965684134629",
+  "operation": "operations/a9124d76-fdfe-4127-97c6-b77197fd56fe",
+  "sha256": "ef6a08af8dfafe7b2659830d2a60a22243e1e90e50c9f3ed3bd142932c0ebc8f"
+ },
+ "Swamp_Lf": {
+  "decal": "110839015656828",
+  "image": "126049992477139",
+  "operation": "operations/7765c893-fc2b-4ded-b383-c1ed18f57f69",
+  "sha256": "207b873f7ee69e27068b1a9e0ce7c12909f6847d696cef74a5e43df352357c74"
+ },
+ "Swamp_Rt": {
+  "decal": "105654644389826",
+  "image": "136461493143020",
+  "operation": "operations/21d488b3-f5f0-407d-9cb4-43ec29e1388f",
+  "sha256": "393ae2f4fe04e12b35493c8c5ef1a15329283cf9804e04eed69dae8a14807d8b"
+ },
+ "Swamp_Up": {
+  "decal": "72136077364612",
+  "image": "115685696076362",
+  "operation": "operations/6bb59bfd-4330-461d-a5e6-13a49a7335e7",
+  "sha256": "b0e55898e811639e95e692e61ef7c0dfb95eed24ea79e1bb55a06161a0784325"
+ },
+ "Volcano_Bk": {
+  "decal": "140532296001615",
+  "image": "137831739430353",
+  "operation": "operations/68e8ffa9-ea7f-4fdb-9798-81c77186fb37",
+  "sha256": "81351896201ec1dda691a1df1c44bbda6d94e91d0d118bde962fb3126b31a914"
+ },
+ "Volcano_Dn": {
+  "decal": "88309691982366",
+  "image": "140496337209735",
+  "operation": "operations/11ca6f1f-2456-431e-8d82-003fb2a06814",
+  "sha256": "218847c6187f2b4a7cfc21e9390f8e7deaeb9d216f35815d471d23fa7983f759"
+ },
+ "Volcano_Ft": {
+  "decal": "106280600520996",
+  "image": "109097343784906",
+  "operation": "operations/eaee5dd0-f52c-4c17-8e49-66b05b4757ed",
+  "sha256": "79ef6e28d0c6613ccadc1e77fd333eb01668639513a300b3bbf310fc37335299"
+ },
+ "Volcano_Lf": {
+  "decal": "109103920827421",
+  "image": "92520388019567",
+  "operation": "operations/a594e6ce-f2fd-4c46-91c9-44e3d3a9a3ae",
+  "sha256": "4a97e7890a517202fb6e4c093d197e174d4811d8ca4123220632f807104ab8f4"
+ },
+ "Volcano_Rt": {
+  "decal": "90960701215530",
+  "image": "118373906273304",
+  "operation": "operations/ea37bc32-ab47-4543-930e-034595fe5e11",
+  "sha256": "f830dad5ec448965b73deb9549350bf0c82a1118b0249c83011799ad5c0b3660"
+ },
+ "Volcano_Up": {
+  "decal": "103802218522251",
+  "image": "114298543572758",
+  "operation": "operations/2dac2348-e0f9-4225-b0b4-da22ce7ba719",
+  "sha256": "557c7a28f865b7609fe60fdadaf46cb4166c6478b95d559c31d17e4b65708c38"
+ }
+}
