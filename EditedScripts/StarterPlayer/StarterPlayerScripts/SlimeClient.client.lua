@@ -418,7 +418,7 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 		if visual.ghost then
 			local grow = math.min((clock - visual.born) / 0.4, 1)
 			local size = visual.baseSize * grow
-			local direction = (slime:GetAttribute("To") - slime:GetAttribute("From")) * Vector3.new(1, 0, 1)
+			local direction = (SlimeMotion.direction(slime)) * Vector3.new(1, 0, 1)
 			if direction.Magnitude > 0.2 then
 				visual.facing = direction.Unit
 			end
@@ -465,7 +465,7 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 	local since = clock - visual.hit
 	stretch += 0.3 * math.exp(-since * 10) * math.sin(since * 40)
 
-	local direction = slime:GetAttribute("To") - slime:GetAttribute("From")
+	local direction = SlimeMotion.direction(slime)
 	direction = Vector3.new(direction.X, 0, direction.Z)
 	if slime:GetAttribute("Reverse") then
 		direction = -direction
