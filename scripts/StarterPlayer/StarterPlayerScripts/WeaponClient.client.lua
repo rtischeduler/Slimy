@@ -10,6 +10,7 @@ local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyA
 local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
 local buy = ReplicatedStorage:WaitForChild("BuyWeapon")
 local equip = ReplicatedStorage:WaitForChild("EquipWeapon")
+local Sfx = require(ReplicatedStorage:WaitForChild("Sfx"))
 
 local rgb = Color3.fromRGB
 local WHITE = rgb(255, 255, 255)
@@ -291,6 +292,10 @@ task.spawn(function()
 end)
 
 local function swing(character)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root then
+		Sfx.play("Swing", root)
+	end
 	local owner = Players:GetPlayerFromCharacter(character)
 	local weapon = owner and Config.get(owner:GetAttribute("Weapon"))
 	if weapon then
@@ -299,6 +304,9 @@ local function swing(character)
 end
 
 local function watch(other)
+	if other == player then
+		return
+	end
 	local function added(character)
 		character:GetAttributeChangedSignal("Swing"):Connect(function()
 			swing(character)

@@ -31,6 +31,9 @@ local SIGHT = 45
 local CONTACT_DAMAGE = 8
 local CONTACT_COOLDOWN = 1
 local WINDUP = 0.18
+local REACH_SLACK = 7
+local LATE = 0.25
+local REPORT_WINDOW = 1.5
 
 local folder = Instance.new("Folder")
 folder.Name = "Slimes"
@@ -40,10 +43,15 @@ local attack = Instance.new("RemoteEvent")
 attack.Name = "SlimeAttack"
 attack.Parent = ReplicatedStorage
 
+local report = Instance.new("RemoteEvent")
+report.Name = "SlimeHit"
+report.Parent = ReplicatedStorage
+
 local rng = Random.new()
 local alive = {}
 local chunks = {}
 local lastAttack = {}
+local swings = {}
 local playerSegment = {}
 local retired = {}
 local waiting = {}
@@ -295,61 +303,92 @@ local function damage(slime, amount, source, attacker, knock)
 	slime.nextHop = now + 0.8
 end
 
-attack.OnServerEvent:Connect(function(player)
-	local now = os.clock()
-	local weapon = WeaponConfig.get(player:GetAttribute("Weapon"))
-	local stats = weapon or WeaponConfig.Fists
-	if now < (lastAttack[player] or 0) then
-		return
-	end
-	lastAttack[player] = now + 1 / stats.speed - 0.03
-
+local function living(player)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not root or not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	return character, root
+end
+
+attack.OnServerEvent:Connect(function(player, id)
+	if type(id) ~= "number" then
+		return
+	end
+	local now = os.clock()
+	local weapon = WeaponConfig.get(player:GetAttribute("Weapon"))
+	local stats = weapon or WeaponConfig.Fists
+	local allowed = lastAttack[player] or 0
+	if now < allowed - LATE then
+		return
+	end
+	local character = living(player)
+	if not character then
+		return
+	end
+	lastAttack[player] = math.max(allowed, now) + 1 / stats.speed - 0.03
+
+	local list = swings[player] or {}
+	swings[player] = list
+	for key, swing in list do
+		if now - swing.at > REPORT_WINDOW then
+			list[key] = nil
+		end
+	end
+	list[id] = { at = now, stats = stats }
+	character:SetAttribute("Swing", now)
+end)
+
+report.OnServerEvent:Connect(function(player, id, claimed)
+	local list = swings[player]
+	local swing = list and type(id) == "number" and list[id]
+	if not swing or type(claimed) ~= "table" then
+		return
+	end
+	list[id] = nil
+
+	local stats = swing.stats
+	local age = os.clock() - swing.at
+	local impact = WeaponAnimations.duration(stats.speed) * WeaponAnimations.HIT
+	local character, root = living(player)
+	if not character or age < impact - LATE or age > REPORT_WINDOW then
 		return
 	end
 
-	character:SetAttribute("Swing", now)
+	local lookup = {}
+	for slime in alive do
+		lookup[slime.config] = slime
+	end
 
-	task.delay(WeaponAnimations.duration(stats.speed) * WeaponAnimations.HIT, function()
-		if not root.Parent or humanoid.Health <= 0 then
-			return
+	local time = workspace:GetServerTimeNow()
+	local count = 0
+	for index = 1, stats.targets do
+		local config = claimed[index]
+		local slime = typeof(config) == "Instance" and lookup[config]
+		if not slime then
+			continue
 		end
-		local range = if weapon then weapon.range else stats.range
-		local hits = {}
-		local time = workspace:GetServerTimeNow()
-		for slime in alive do
-			local offset = SlimeMotion.sample(slime.config, time) - root.Position
-			local distance = flat(offset).Magnitude - slime.radius
-			if distance < range and math.abs(offset.Y) < 9 then
-				local ahead = flat(offset):Dot(root.CFrame.LookVector) >= 0
-				table.insert(hits, { slime = slime, distance = distance, ahead = ahead })
+		lookup[config] = nil
+		local offset = SlimeMotion.sample(config, time) - root.Position
+		local goal = config:GetAttribute("To") - root.Position
+		local distance = math.min(flat(offset).Magnitude, flat(goal).Magnitude) - slime.radius
+		if distance < stats.range + REACH_SLACK and math.abs(offset.Y) < 14 then
+			count += 1
+			config:SetAttribute("WeaponHitBy", player.UserId)
+			config:SetAttribute("WeaponHit", workspace:GetServerTimeNow())
+			damage(slime, stats.damage, root.Position, player, stats.knock)
+			if alive[slime] then
+				AbilityCombat.ignite(player, slime)
 			end
 		end
-		table.sort(hits, function(x, y)
-			return x.distance < y.distance
-		end)
-		local count = 0
-		for index, hit in hits do
-			if count >= stats.targets then
-				break
-			end
-			if index == 1 or hit.ahead then
-				count += 1
-				hit.slime.config:SetAttribute("WeaponHit", workspace:GetServerTimeNow())
-				damage(hit.slime, stats.damage, root.Position, player, stats.knock)
-				if alive[hit.slime] then
-					AbilityCombat.ignite(player, hit.slime)
-				end
-			end
-		end
-	end)
+	end
 end)
 
 Players.PlayerRemoving:Connect(function(player)
 	lastAttack[player] = nil
+	swings[player] = nil
 end)
 
 local function manageChunks(targets)

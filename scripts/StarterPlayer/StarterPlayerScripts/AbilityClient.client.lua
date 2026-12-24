@@ -249,6 +249,37 @@ fit()
 local panelImage = PolyArt.image(PolyArt.panel(74, 74, rgb(225, 225, 225), 14, 23))
 local hotbar = {}
 
+local predictions = {}
+local playCast
+
+local function readyAt(id)
+	local server = player:GetAttribute("Cooldown_" .. id) or 0
+	local guess = predictions[id]
+	if guess and os.clock() - guess.sent < 1 + player:GetNetworkPing() * 2 then
+		return math.max(server, guess.ready)
+	end
+	return server
+end
+
+local function predict(id, ability, level)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local now = workspace:GetServerTimeNow()
+	if not root or not humanoid or humanoid.Health <= 0 or now < readyAt(id) then
+		return
+	end
+	if id == "Heal" and humanoid.Health >= humanoid.MaxHealth then
+		return
+	end
+	predictions[id] = { sent = os.clock(), ready = now + ability.cooldown[level] }
+	if id == "Heal" then
+		playCast("Heal", root.Position, 4)
+	elseif id == "Shockwave" then
+		playCast("Shockwave", root.Position, ability.radius[level])
+	end
+end
+
 local function cast(index)
 	local id = Config.slots(player)[index]
 	local ability = id and Config.get(id)
@@ -270,6 +301,7 @@ local function cast(index)
 		return
 	end
 	use:FireServer(index)
+	predict(id, ability, Config.levels(player)[id])
 end
 
 for index = 1, Config.SlotCount do
@@ -332,7 +364,7 @@ local function updateHotbar(now)
 		end
 		item.button.ImageTransparency = if ability then 0 else 0.35
 		item.picture.ImageTransparency = if level then 0 else 0.55
-		local left = if level then (player:GetAttribute("Cooldown_" .. ability.id) or 0) - now else 0
+		local left = if level then readyAt(ability.id) - now else 0
 		item.cover.Visible = left > 0
 		if left > 0 then
 			item.cover.Size = UDim2.new(1, -10, math.clamp(left / ability.cooldown[level], 0, 1), -10 * math.clamp(left / ability.cooldown[level], 0, 1))
@@ -494,7 +526,7 @@ for _, face in faces do
 	half(shell, Vector3.new(0, height, math.abs(ac:Dot(back))), CFrame.fromMatrix((a + c) / 2, -right, up, -back))
 end
 
-ReplicatedStorage:WaitForChild("AbilityEffect").OnClientEvent:Connect(function(kind, position, radius, caster)
+function playCast(kind, position, radius)
 	if kind == "Heal" then
 		burst(position - Vector3.yAxis * 2, 24, 3, LEAVES, 0.55, -6)
 	elseif kind == "Shockwave" then
@@ -503,6 +535,12 @@ ReplicatedStorage:WaitForChild("AbilityEffect").OnClientEvent:Connect(function(k
 		for index, delay in { 0, 0.12 } do
 			makeWave(ground, radius, STONES[index], delay, index * 0.35)
 		end
+	end
+end
+
+ReplicatedStorage:WaitForChild("AbilityEffect").OnClientEvent:Connect(function(kind, position, radius, caster)
+	if caster ~= player then
+		playCast(kind, position, radius)
 	end
 end)
 

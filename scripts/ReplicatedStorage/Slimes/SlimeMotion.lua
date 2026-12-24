@@ -79,4 +79,12 @@ function SlimeMotion.follow(slime)
 	end
 end
 
+function SlimeMotion.push(slime, to, duration, height)
+	if not hops[slime] then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	hops[slime] = { from = SlimeMotion.sample(slime, now), to = to, start = now, duration = duration, height = height }
+end
+
 return SlimeMotion

@@ -4,6 +4,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local Sfx = require(game:GetService("ReplicatedStorage"):WaitForChild("Sfx"))
 local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
 local BiomePalette = require(ReplicatedStorage.UI:WaitForChild("BiomePalette"))
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
@@ -216,9 +217,12 @@ local function slide(window, goal, direction, hide)
 	tween:Play()
 end
 
-local function show(name)
+local function show(name, quiet)
 	local previous = opened
 	opened = if previous == name then nil else name
+	if not quiet then
+		Sfx.play(if opened then "Click" else "Close")
+	end
 	if opened == "Inventory" then
 		gui:FindFirstChild("Dot", true).Visible = false
 	end
@@ -290,6 +294,7 @@ for order, menu in menus do
 	end
 	hover.Scale = 0
 	Motion.tween(hover, { Scale = 1 }, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, order * 0.08))
+	button:SetAttribute("Silent", true)
 	button.Activated:Connect(function()
 		show(menu.name)
 	end)
@@ -325,6 +330,7 @@ for order, menu in menus do
 		ZIndex = 3,
 	})
 	text(close, "X", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 28)
+	close:SetAttribute("Silent", true)
 	close.Activated:Connect(function()
 		show(menu.name)
 	end)
@@ -363,7 +369,7 @@ text(panel, "0", UDim2.fromOffset(116, 30), UDim2.new(0, 114, 0.5, 0), 26).Name 
 
 gui:GetAttributeChangedSignal("Close"):Connect(function()
 	if opened then
-		show(opened)
+		show(opened, true)
 	end
 end)
 

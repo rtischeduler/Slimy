@@ -1,4 +1,5 @@
 local AssetService = game:GetService("AssetService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -15,6 +16,14 @@ local addBody, addFace = SlimeModel.addBody, SlimeModel.addFace
 local accessories, meshTemplate = SlimeModel.accessories, SlimeModel.meshTemplate
 
 local attack = ReplicatedStorage:WaitForChild("SlimeAttack")
+local report = ReplicatedStorage:WaitForChild("SlimeHit")
+
+local Weapons = ReplicatedStorage:WaitForChild("Weapons")
+local WeaponConfig = require(Weapons:WaitForChild("WeaponConfig"))
+local WeaponAnimations = require(Weapons:WaitForChild("WeaponAnimations"))
+
+local player = Players.LocalPlayer
+local Sfx = require(ReplicatedStorage:WaitForChild("Sfx"))
 
 local rgb = Color3.fromRGB
 local UP = Vector3.new(0, 1, 0)
@@ -322,6 +331,7 @@ local function weaponHit(slime)
 
 	local position = visual.part.Position
 	local radius = 2.7 * visual.scale
+	Sfx.play("Hit", position)
 	splash(position, visual.color, radius * 0.5, 12, 1.15)
 	for _ = 1, 5 do
 		local angle = random:NextNumber(0, math.pi * 2)
@@ -371,6 +381,8 @@ local function add(slime)
 		ghost = false,
 		facing = CFrame.Angles(0, random:NextNumber(0, math.pi * 2), 0).LookVector,
 		health = slime:GetAttribute("Health"),
+		server = slime:GetAttribute("Health"),
+		pending = {},
 		born = os.clock(),
 		landed = 0,
 		hit = 0,
@@ -383,7 +395,9 @@ local function add(slime)
 		styleBar(gui, false)
 	else
 		slime:GetAttributeChangedSignal("WeaponHit"):Connect(function()
-			weaponHit(slime)
+			if slime:GetAttribute("WeaponHitBy") ~= player.UserId then
+				weaponHit(slime)
+			end
 		end)
 	end
 end
@@ -407,14 +421,44 @@ for _, source in { slimeFolder, workspace:WaitForChild("Pets") } do
 	end
 end
 
+local function predicted(visual, actual, clock)
+	local pending = visual.pending
+	local drop = visual.server - actual
+	visual.server = actual
+	while drop > 0 and pending[1] do
+		local taken = math.min(drop, pending[1].amount)
+		pending[1].amount -= taken
+		drop -= taken
+		if pending[1].amount <= 0 then
+			table.remove(pending, 1)
+		end
+	end
+	local total = 0
+	for index = #pending, 1, -1 do
+		if clock > pending[index].expires then
+			table.remove(pending, index)
+		else
+			total += pending[index].amount
+		end
+	end
+	return math.max(actual - total, 0)
+end
+
 local function update(slime, visual, dt, clock, now, cameraPosition)
+	local health = predicted(visual, slime:GetAttribute("Health"), clock)
+	local dead = slime:GetAttribute("Dead") or (not visual.pet and health <= 0)
+	if not visual.pet and not dead and visual.died then
+		visual.died = nil
+		visual.gone = false
+		visual.born = clock
+		visual.part.Transparency = 0
+		visual.gui.Enabled = true
+	end
 	if visual.gone then
 		return
 	end
 
 	local position, progress, airborne = SlimeMotion.sample(slime, now)
-	local health = slime:GetAttribute("Health")
-	local dead = slime:GetAttribute("Dead")
 	local radius = 2.7 * visual.scale
 	local close = (position - cameraPosition).Magnitude < 180
 
@@ -555,17 +599,122 @@ RunService.RenderStepped:Connect(function(dt)
 	updateParticles(dt, cameraPosition)
 end)
 
+local nextSwing = 0
+local swingId = 0
+
+local function alive()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	return character, root
+end
+
+local function targetsInReach(root, stats)
+	local hits = {}
+	local now = workspace:GetServerTimeNow()
+	for slime, visual in visuals do
+		local slideStart = slime:GetAttribute("SlideStart")
+		if visual.pet or visual.died or slime:GetAttribute("Dead") or (slideStart and now < slideStart + Events.SlideTime) then
+			continue
+		end
+		local offset = SlimeMotion.sample(slime, now) - root.Position
+		local flat = Vector3.new(offset.X, 0, offset.Z)
+		local distance = flat.Magnitude - 2.7 * visual.scale
+		if distance < stats.range and math.abs(offset.Y) < 9 then
+			table.insert(hits, { slime = slime, visual = visual, distance = distance, ahead = flat:Dot(root.CFrame.LookVector) >= 0 })
+		end
+	end
+	table.sort(hits, function(a, b)
+		return a.distance < b.distance
+	end)
+	local chosen = {}
+	for index, hit in hits do
+		if #chosen >= stats.targets then
+			break
+		end
+		if index == 1 or hit.ahead then
+			table.insert(chosen, hit)
+		end
+	end
+	return chosen
+end
+
+local function predictHit(hit, stats, source, lifetime)
+	local slime, visual = hit.slime, hit.visual
+	local clock = os.clock()
+	table.insert(visual.pending, { amount = stats.damage, expires = clock + lifetime })
+	weaponHit(slime)
+	local health = predicted(visual, slime:GetAttribute("Health"), clock)
+	visual.health = health
+	visual.hit = clock
+	if health <= 0 then
+		return
+	end
+
+	local position = SlimeMotion.sample(slime, workspace:GetServerTimeNow())
+	local away = Vector3.new(position.X - source.X, 0, position.Z - source.Z)
+	if away.Magnitude < 0.1 then
+		return
+	end
+	local goal = position + away.Unit * stats.knock
+	local floor = workspace:Raycast(goal + UP * 8, -UP * 20, floorParams)
+	if not floor or math.abs(floor.Position.Y - position.Y) > 6 then
+		return
+	end
+	local stamp = slime:GetAttribute("HopStart")
+	SlimeMotion.push(slime, floor.Position, 0.35, 1 + stats.knock * 0.15)
+	task.delay(lifetime, function()
+		if visuals[slime] == visual and slime:GetAttribute("HopStart") == stamp then
+			SlimeMotion.push(slime, slime:GetAttribute("To"), 0.25, 1)
+		end
+	end)
+end
+
+local function swing()
+	local weapon = WeaponConfig.get(player:GetAttribute("Weapon"))
+	local stats = weapon or WeaponConfig.Fists
+	local clock = os.clock()
+	local character = alive()
+	if clock < nextSwing or not character then
+		return
+	end
+	nextSwing = clock + 1 / stats.speed
+	swingId += 1
+	local id = swingId
+	attack:FireServer(id)
+	Sfx.play("Swing")
+	if weapon then
+		WeaponAnimations.play(character, weapon.kind.id, weapon.speed)
+	end
+	task.delay(WeaponAnimations.duration(stats.speed) * WeaponAnimations.HIT, function()
+		local current, root = alive()
+		if current ~= character then
+			return
+		end
+		local claimed = {}
+		local lifetime = 1 + player:GetNetworkPing() * 2
+		for _, hit in targetsInReach(root, stats) do
+			table.insert(claimed, hit.slime)
+			predictHit(hit, stats, root.Position, lifetime)
+		end
+		report:FireServer(id, claimed)
+	end)
+end
+
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
 		return
 	end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonR2 then
-		attack:FireServer()
+		swing()
 	end
 end)
 
 UserInputService.TouchTapInWorld:Connect(function(_, processed)
 	if not processed then
-		attack:FireServer()
+		swing()
 	end
 end)

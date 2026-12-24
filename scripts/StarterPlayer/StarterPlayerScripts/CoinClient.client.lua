@@ -7,6 +7,7 @@ local TweenService = game:GetService("TweenService")
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
 local remote = ReplicatedStorage:WaitForChild("CoinDrop")
+local Sfx = require(ReplicatedStorage:WaitForChild("Sfx"))
 
 local rgb = Color3.fromRGB
 local UP = Vector3.new(0, 1, 0)
@@ -135,6 +136,7 @@ player:GetAttributeChangedSignal("Coins"):Connect(render)
 render()
 
 local function arrive()
+	Sfx.play("CoinBalance")
 	flying -= 1
 	render()
 	bounce.Scale = 1.25
@@ -202,6 +204,7 @@ remote.OnClientEvent:Connect(function(kind, id, position)
 		coins[id].start = coins[id].part.Position
 		flying += 1
 		render()
+		Sfx.play("CoinPickup")
 	end
 end)
 
