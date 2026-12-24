@@ -18,21 +18,7 @@ local HOLD = 3
 local WIDTH, HEIGHT = 420, 84
 local ICON = 104
 
-local styles = {
-	Meadow = { "Meadow", rgb(96, 192, 66), rgb(224, 255, 180) },
-	Beach = { "Sunny Beach", rgb(46, 184, 206), rgb(255, 236, 170) },
-	Forest = { "Deep Forest", rgb(42, 128, 84), rgb(196, 246, 190) },
-	Peaks = { "High Peaks", rgb(80, 138, 168), rgb(214, 250, 255) },
-	Autumn = { "Autumn Woods", rgb(214, 108, 46), rgb(255, 228, 150) },
-	Snowfield = { "Snowfield", rgb(112, 164, 224), rgb(236, 248, 255) },
-	Desert = { "Dry Desert", rgb(214, 148, 70), rgb(255, 238, 184) },
-	Swamp = { "Murky Swamp", rgb(100, 118, 66), rgb(214, 236, 140) },
-	CherryBlossom = { "Cherry Blossom", rgb(232, 118, 164), rgb(255, 230, 240) },
-	Volcano = { "Volcano", rgb(104, 62, 70), rgb(255, 172, 72) },
-	CrystalCaves = { "Crystal Caves", rgb(86, 72, 156), rgb(160, 244, 248) },
-	MushroomGrove = { "Mushroom Grove", rgb(128, 92, 172), rgb(255, 204, 226) },
-	CandyLand = { "Candy Land", rgb(255, 130, 180), rgb(255, 248, 196) },
-}
+local styles = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("BiomePalette"))
 
 local player = Players.LocalPlayer
 
@@ -103,6 +89,31 @@ local outline = make("UIStroke", title, { Color = PolyArt.Ink, Thickness = 3 })
 local tint = make("UIGradient", title, { Rotation = 90 })
 
 local shown = 0
+local baked = {}
+
+local function pacer()
+	local start = os.clock()
+	return function()
+		if os.clock() - start > 0.004 then
+			task.wait()
+			start = os.clock()
+		end
+	end
+end
+
+local function bake(biome)
+	local art = baked[biome]
+	if not art then
+		local style = styles[biome]
+		local pause = pacer()
+		art = {
+			ribbon = ribbonImage and PolyArt.ribbon(WIDTH, HEIGHT, style[2], #style[1] * 13, pause),
+			icon = iconImage and PolyArt.icon(biome, ICON, pause),
+		}
+		baked[biome] = art
+	end
+	return art
+end
 
 local function announce(biome)
 	local style = styles[biome]
@@ -114,13 +125,17 @@ local function announce(biome)
 	local name, main, accent = style[1], style[2], style[3]
 
 	banner.Visible = false
+	local art = bake(biome)
+	if token ~= shown then
+		return
+	end
 	if ribbonImage then
-		PolyArt.write(ribbonImage, PolyArt.ribbon(WIDTH, HEIGHT, main, #name * 13))
+		PolyArt.write(ribbonImage, art.ribbon)
 	else
 		ribbon.BackgroundColor3 = main
 	end
 	if iconImage then
-		PolyArt.write(iconImage, PolyArt.icon(biome, ICON))
+		PolyArt.write(iconImage, art.icon)
 	end
 	title.Text = name
 	outline.Color = main:Lerp(Color3.new(0, 0, 0), 0.65)
@@ -153,6 +168,13 @@ end
 
 local current = nil
 
+task.spawn(function()
+	for biome in styles do
+		bake(biome)
+		task.wait()
+	end
+end)
+
 while true do
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -160,7 +182,7 @@ while true do
 		local biome = MapGenerator.biomeName(seed, root.Position.Z)
 		if biome ~= current then
 			current = biome
-			announce(biome)
+			task.spawn(announce, biome)
 		end
 	end
 	task.wait(0.2)

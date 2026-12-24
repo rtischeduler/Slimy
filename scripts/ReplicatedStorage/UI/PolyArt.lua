@@ -65,7 +65,7 @@ local function octagon(left, top, right, bottom, cut)
 	}
 end
 
-local function facets(canvas, clip, color, cell, seed)
+local function facets(canvas, clip, color, cell, seed, pause)
 	local rng = Random.new(seed)
 	local columns = math.ceil(canvas.width / cell)
 	local rows = math.ceil(canvas.height / cell)
@@ -95,6 +95,9 @@ local function facets(canvas, clip, color, cell, seed)
 			local a, b, c, d = grid[row][column], grid[row][column + 1], grid[row + 1][column + 1], grid[row + 1][column]
 			PolyArt.fill(canvas, { a, b, c }, shade(row), clip)
 			PolyArt.fill(canvas, { a, c, d }, shade(row), clip)
+			if pause then
+				pause()
+			end
 		end
 	end
 end
@@ -109,7 +112,7 @@ function PolyArt.panel(width, height, color, cut, seed, border)
 	return canvas
 end
 
-function PolyArt.ribbon(width, height, color, seed)
+function PolyArt.ribbon(width, height, color, seed, pause)
 	local canvas = PolyArt.canvas(width, height)
 	local notch = height * 0.4
 	local function shape(inset)
@@ -121,7 +124,7 @@ function PolyArt.ribbon(width, height, color, seed)
 	PolyArt.fill(canvas, shape(0), PolyArt.Ink)
 	local inner = shape(5)
 	PolyArt.fill(canvas, inner, color)
-	facets(canvas, inner, color, height * 0.55, seed)
+	facets(canvas, inner, color, height * 0.55, seed, pause)
 	return canvas
 end
 
@@ -158,6 +161,12 @@ end
 local TRUNK = rgb(150, 98, 58)
 
 local icons = {}
+
+function icons.Coin(add)
+	gem(add, 50, 50, 46, 10, rgb(232, 160, 32))
+	gem(add, 50, 50, 35, 10, rgb(255, 206, 62), 0.3)
+	gem(add, 50, 50, 16, 4, rgb(255, 236, 140))
+end
 
 function icons.Bag(add)
 	add(stroke(34, 34, 40, 14, 9), rgb(120, 76, 50))
@@ -305,7 +314,7 @@ function icons.CandyLand(add)
 	gem(add, 50, 38, 13, 10, rgb(112, 190, 255), 0.6)
 end
 
-function PolyArt.icon(name, size)
+function PolyArt.icon(name, size, pause)
 	local canvas = PolyArt.canvas(size, size)
 	local scale = size * 0.92 / 100
 	local edge = math.max(size / 36, 1.5)
@@ -327,10 +336,16 @@ function PolyArt.icon(name, size)
 		for k = 0, 7 do
 			local angle = k / 8 * math.pi * 2
 			PolyArt.fill(canvas, place(shape[1], math.cos(angle) * edge, math.sin(angle) * edge), PolyArt.Ink)
+			if pause then
+				pause()
+			end
 		end
 	end
 	for _, shape in shapes do
 		PolyArt.fill(canvas, place(shape[1], 0, 0), shape[2])
+		if pause then
+			pause()
+		end
 	end
 	return canvas
 end

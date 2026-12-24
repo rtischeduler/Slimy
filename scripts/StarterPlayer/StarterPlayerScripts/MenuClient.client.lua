@@ -4,6 +4,8 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local BiomePalette = require(ReplicatedStorage.UI:WaitForChild("BiomePalette"))
+local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 
 local rgb = Color3.fromRGB
 local WHITE = rgb(255, 255, 255)
@@ -59,19 +61,28 @@ local function panelImage(width, height, color, cut, seed)
 	return PolyArt.image(PolyArt.panel(width, height, color, cut, seed))
 end
 
-local WINDOW_COLOR = rgb(255, 226, 176)
-local SLOT_COLOR = rgb(226, 182, 130)
+local BASE = rgb(225, 225, 225)
+local FADE = TweenInfo.new(0.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+local WINDOW_COLOR = BASE
+local SLOT_COLOR = BASE
+
+local themed = { window = {}, slot = {}, button = {}, header = {} }
+
+local function theme(role, instance)
+	table.insert(themed[role], instance)
+	return instance
+end
 
 local windowImage = panelImage(560, 400, WINDOW_COLOR, 30, 11)
 local slotImage = panelImage(72, 72, SLOT_COLOR, 14, 23)
-local buttonImage = panelImage(88, 88, rgb(255, 210, 120), 20, 5)
+local buttonImage = panelImage(88, 88, BASE, 20, 5)
 local closeImage = panelImage(52, 52, rgb(240, 74, 84), 14, 9)
 
 local function slot(parent, position, size)
-	return art("ImageLabel", parent, slotImage, SLOT_COLOR, {
+	return theme("slot", art("ImageLabel", parent, slotImage, SLOT_COLOR, {
 		Position = position,
 		Size = UDim2.fromOffset(size, size),
-	})
+	}))
 end
 
 local function action(parent, value, color, position, seed)
@@ -98,10 +109,10 @@ local builders = {}
 function builders.Inventory(body)
 	for row = 0, 2 do
 		for column = 0, 5 do
-			slot(body, UDim2.fromOffset(19 + column * 83, 12 + row * 83), 72)
+			slot(body, UDim2.fromOffset(19 + column * 83, 12 + row * 83), 72).Name = "PetSlot" .. (row * 6 + column + 1)
 		end
 	end
-	text(body, "0 / 18", UDim2.fromOffset(200, 26), UDim2.new(0.5, 0, 1, -24), 20, CREAM)
+	text(body, "0 pets", UDim2.fromOffset(300, 26), UDim2.new(0.5, 0, 1, -24), 20, CREAM).Name = "PetCount"
 end
 
 function builders.Trade(body)
@@ -122,10 +133,13 @@ end
 function builders.Shop(body)
 	local card = panelImage(150, 220, SLOT_COLOR, 18, 41)
 	for column = 0, 2 do
-		art("ImageLabel", body, card, SLOT_COLOR, {
+		local panel = theme("slot", art("ImageLabel", body, card, SLOT_COLOR, {
 			Position = UDim2.fromOffset(20 + column * 165, 16),
 			Size = UDim2.fromOffset(150, 220),
-		})
+		}))
+		if column == 0 then
+			panel.Name = "PetsSlot"
+		end
 	end
 	text(body, "Coming soon", UDim2.fromOffset(300, 30), UDim2.new(0.5, 0, 1, -30), 24, CREAM)
 end
@@ -146,15 +160,43 @@ local function fit()
 	return math.clamp(math.min(viewport.X / 720, viewport.Y / 620), 0.45, 1.25)
 end
 
+local HOME = UDim2.fromScale(0.5, 0.52)
+local BELOW = UDim2.fromScale(0.5, 1.6)
+local LEFT = UDim2.fromScale(-0.6, 0.52)
+local RIGHT = UDim2.fromScale(1.6, 0.52)
+local ORDER = { Inventory = 1, Trade = 2, Shop = 3 }
+
+local function slide(window, goal, direction, hide)
+	local tween = TweenService:Create(window, TweenInfo.new(0.35, Enum.EasingStyle.Quint, direction), { Position = goal })
+	if hide then
+		tween.Completed:Once(function(state)
+			if state == Enum.PlaybackState.Completed then
+				window.Visible = false
+			end
+		end)
+	end
+	tween:Play()
+end
+
 local function show(name)
-	opened = if opened == name then nil else name
-	for key, window in windows do
-		window.Visible = key == opened
+	local previous = opened
+	opened = if previous == name then nil else name
+	if opened == "Inventory" then
+		gui:FindFirstChild("Dot", true).Visible = false
+	end
+	local forward = previous and opened and ORDER[opened] > ORDER[previous]
+	if previous then
+		local goal = if not opened then BELOW elseif forward then LEFT else RIGHT
+		slide(windows[previous], goal, if opened then Enum.EasingDirection.Out else Enum.EasingDirection.In, true)
 	end
 	if opened then
-		local scale = scales[opened]
-		scale.Scale = fit() * 0.8
-		TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Back), { Scale = fit() }):Play()
+		local window = windows[opened]
+		scales[opened].Scale = fit()
+		if not window.Visible then
+			window.Position = if not previous then BELOW elseif forward then RIGHT else LEFT
+			window.Visible = true
+		end
+		slide(window, HOME, Enum.EasingDirection.Out)
 	end
 end
 
@@ -168,7 +210,8 @@ local barScale = make("UIScale", bar, {})
 make("UIListLayout", bar, { Padding = UDim.new(0, 18), SortOrder = Enum.SortOrder.LayoutOrder })
 
 for order, menu in menus do
-	local button = art("ImageButton", bar, buttonImage, rgb(255, 210, 120), {
+	local button = art("ImageButton", bar, buttonImage, BASE, {
+		Name = menu.name,
 		LayoutOrder = order,
 		Size = UDim2.fromOffset(88, 88),
 		AutoButtonColor = false,
@@ -186,7 +229,20 @@ for order, menu in menus do
 		text(button, menu.hint, UDim2.fromOffset(20, 20), UDim2.fromOffset(16, 14), 14, CREAM)
 	end
 
-	local hover = make("UIScale", button, {})
+	local hover = make("UIScale", button, { Name = "Hover" })
+	local dot = menu.name == "Inventory" and make("Frame", button, {
+		Name = "Dot",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -10, 0, 10),
+		Size = UDim2.fromOffset(22, 22),
+		BackgroundColor3 = rgb(240, 56, 66),
+		Visible = false,
+		ZIndex = 4,
+	})
+	if dot then
+		make("UICorner", dot, { CornerRadius = UDim.new(1, 0) })
+		make("UIStroke", dot, { Color = WHITE, Thickness = 2 })
+	end
 	local function grow(amount)
 		TweenService:Create(hover, TweenInfo.new(0.12), { Scale = amount }):Play()
 	end
@@ -209,14 +265,17 @@ for order, menu in menus do
 		Visible = false,
 		ZIndex = 2,
 	})
+	theme("button", button)
+	theme("window", window)
 	scales[menu.name] = make("UIScale", window, {})
 	windows[menu.name] = window
 
-	local header = art("ImageLabel", window, panelImage(280, 64, menu.color, 18, order * 7), menu.color, {
+	local header = art("ImageLabel", window, panelImage(280, 64, BASE, 18, order * 7), BASE, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(0.5, 0, 0, 8),
 		Size = UDim2.fromOffset(280, 64),
 	})
+	theme("header", header)
 	text(header, menu.name, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 36)
 
 	local close = art("ImageButton", window, closeImage, rgb(240, 74, 84), {
@@ -239,8 +298,39 @@ for order, menu in menus do
 	builders[menu.name](body)
 end
 
+local counter = make("Frame", gui, {
+	Name = "CoinCounter",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -14, 0, 70),
+	Size = UDim2.fromOffset(180, 56),
+})
+local counterScale = make("UIScale", counter, {})
+local panel = theme("button", art("ImageLabel", counter, panelImage(180, 56, BASE, 16, 53), BASE, {
+	Name = "Panel",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(1, 1),
+}))
+make("UIScale", panel, { Name = "Bounce" })
+local coinImage = PolyArt.image(PolyArt.icon("Coin", 48))
+art("ImageLabel", panel, coinImage, rgb(255, 206, 62), {
+	Name = "Icon",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0, 30, 0.5, 0),
+	Size = UDim2.fromOffset(44, 44),
+})
+text(panel, "0", UDim2.fromOffset(116, 30), UDim2.new(0, 114, 0.5, 0), 26).Name = "Amount"
+
+gui:GetAttributeChangedSignal("Close"):Connect(function()
+	if opened then
+		show(opened)
+	end
+end)
+
 local function resize()
 	barScale.Scale = fit()
+	counterScale.Scale = fit()
 	if opened then
 		scales[opened].Scale = fit()
 	end
@@ -262,3 +352,56 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		end
 	end
 end)
+
+local function tint(color)
+	local boost = 255 / 225
+	return Color3.new(math.min(color.R * boost, 1), math.min(color.G * boost, 1), math.min(color.B * boost, 1))
+end
+
+local function recolor(biome, instant)
+	local style = BiomePalette[biome]
+	if not style then
+		return
+	end
+	local main, accent = style[2], style[3]
+	local colors = {
+		window = accent:Lerp(main, 0.25),
+		slot = accent:Lerp(main, 0.6),
+		button = accent:Lerp(main, 0.3),
+		header = main,
+	}
+	for role, instances in themed do
+		for _, instance in instances do
+			local goal = if instance.BackgroundTransparency < 1
+				then { BackgroundColor3 = colors[role] }
+				else { ImageColor3 = tint(colors[role]) }
+			if instant then
+				for property, value in goal do
+					instance[property] = value
+				end
+			else
+				TweenService:Create(instance, FADE, goal):Play()
+			end
+		end
+	end
+end
+
+while not ReplicatedStorage:GetAttribute("MapSeed") do
+	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
+end
+
+local seed = ReplicatedStorage:GetAttribute("MapSeed")
+local current = nil
+
+while true do
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root then
+		local biome = MapGenerator.biomeName(seed, root.Position.Z)
+		if biome ~= current then
+			recolor(biome, current == nil)
+			current = biome
+		end
+	end
+	task.wait(0.1)
+end

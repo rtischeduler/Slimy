@@ -1,4 +1,6 @@
 local Players = game:GetService("Players")
+local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
+local CoinService = require(game:GetService("ServerScriptService"):WaitForChild("Coins"):WaitForChild("CoinService"))
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Map = ReplicatedStorage:WaitForChild("Map")
@@ -39,6 +41,12 @@ local rng = Random.new()
 local alive = {}
 local chunks = {}
 local lastAttack = {}
+local playerSegment = {}
+local retired = {}
+
+local function segmentAt(z)
+	return math.max(math.floor(z / (Config.ChunkLength * Config.ChunksPerBiome)), 0)
+end
 
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Include
@@ -90,7 +98,7 @@ end
 local function spawnSlime(index, record, avoid)
 	for _ = 1, 12 do
 		local z = index * Config.ChunkLength + rng:NextNumber(8, Config.ChunkLength - 8)
-		if z < SAFE_Z then
+		if z < SAFE_Z or retired[segmentAt(z)] then
 			continue
 		end
 		local center, width = MapGenerator.trailAt(seed, z)
@@ -181,7 +189,16 @@ local function remove(slime)
 	slime.config:Destroy()
 end
 
-local function damage(slime, amount, source)
+local function kill(slime, floor, now)
+	alive[slime] = nil
+	slime.record.count -= 1
+	slime.record.nextRespawn = now + RESPAWN_TIME
+	hop(slime, floor, floor, -1, 0.5, 0)
+	slime.config:SetAttribute("Dead", true)
+	task.delay(1.5, slime.config.Destroy, slime.config)
+end
+
+local function damage(slime, amount, source, attacker)
 	slime.health = math.max(slime.health - amount, 0)
 	local config = slime.config
 	local now = workspace:GetServerTimeNow()
@@ -190,12 +207,9 @@ local function damage(slime, amount, source)
 	config:SetAttribute("Health", slime.health)
 
 	if slime.health <= 0 then
-		alive[slime] = nil
-		slime.record.count -= 1
-		slime.record.nextRespawn = now + RESPAWN_TIME
-		hop(slime, floor, floor, -1, 0.5, 0)
-		config:SetAttribute("Dead", true)
-		task.delay(1.5, config.Destroy, config)
+		kill(slime, floor, now)
+		local bonus = math.floor(config:GetAttribute("MaxHealth") / 75)
+		CoinService.drop(attacker, floor, rng:NextInteger(1, 3) + bonus)
 		return
 	end
 
@@ -233,7 +247,7 @@ attack.OnServerEvent:Connect(function(player)
 		end
 	end
 	if best then
-		damage(best, ATTACK_DAMAGE, root.Position)
+		damage(best, ATTACK_DAMAGE, root.Position, player)
 	end
 end)
 
@@ -279,11 +293,56 @@ local function manageChunks(targets)
 	end
 end
 
+local function trackBiomes(targets, now)
+	local occupied, left, entered = {}, {}, {}
+	for _, entry in targets do
+		local segment = segmentAt(entry.root.Position.Z)
+		local previous = playerSegment[entry.player]
+		playerSegment[entry.player] = segment
+		occupied[segment] = true
+		if previous and previous ~= segment then
+			left[previous] = true
+		end
+		if retired[segment] then
+			retired[segment] = nil
+			entered[segment] = true
+		end
+	end
+
+	for segment in left do
+		if occupied[segment] then
+			continue
+		end
+		retired[segment] = true
+		for slime in alive do
+			if segmentAt(slime.home.Z) == segment then
+				local current = SlimeMotion.sample(slime.config, now)
+				kill(slime, ground(current.X, current.Z) or slime.config:GetAttribute("To"), now)
+			end
+		end
+	end
+
+	for index, record in chunks do
+		if entered[segmentAt(index * Config.ChunkLength)] then
+			for _ = record.count + 1, PER_CHUNK do
+				spawnSlime(index, record, targets)
+			end
+		end
+	end
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	playerSegment[player] = nil
+end)
+
 local nextManage = 0
+local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt }
 
 while true do
 	local now = workspace:GetServerTimeNow()
 	local targets = roots()
+	trackBiomes(targets, now)
+	PetCombat.step(targets, now, world)
 
 	if now >= nextManage then
 		nextManage = now + 1

@@ -62,7 +62,9 @@ local function shuffled(seed, cycle)
 	return list
 end
 
-local function cycleList(seed, cycle)
+local cycles = {}
+
+local function buildCycle(seed, cycle)
 	local list = shuffled(seed, cycle)
 	if cycle == 0 then
 		local first = table.find(list, Config.FirstBiome)
@@ -74,6 +76,16 @@ local function cycleList(seed, cycle)
 		if list[1] == previous[#previous] then
 			list[1], list[2] = list[2], list[1]
 		end
+	end
+	return list
+end
+
+local function cycleList(seed, cycle)
+	local key = seed .. "/" .. cycle
+	local list = cycles[key]
+	if not list then
+		list = buildCycle(seed, cycle)
+		cycles[key] = list
 	end
 	return list
 end

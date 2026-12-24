@@ -1876,6 +1876,10 @@ local Slimes = ReplicatedStorage:WaitForChild("Slimes")
 local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
 
+local SlimeModel = require(Slimes:WaitForChild("SlimeModel"))
+local addBody, addFace = SlimeModel.addBody, SlimeModel.addFace
+local accessories, meshTemplate = SlimeModel.accessories, SlimeModel.meshTemplate
+
 local attack = ReplicatedStorage:WaitForChild("SlimeAttack")
 
 local rgb = Color3.fromRGB
@@ -1887,201 +1891,6 @@ local BLACK = rgb(0, 0, 0)
 local folder = Instance.new("Folder")
 folder.Name = "SlimeVisuals"
 folder.Parent = workspace
-
-local function addBody(list, rng, color)
-	local sides = 10
-	local rings = { { 2.3, 0 }, { 2.75, 0.7 }, { 2.45, 1.9 }, { 1.65, 2.9 }, { 0.75, 3.4 } }
-	local shades = { color:Lerp(BLACK, 0.2), color:Lerp(BLACK, 0.06), color, color:Lerp(WHITE, 0.14), color:Lerp(WHITE, 0.3) }
-	local points = {}
-	for r, ring in rings do
-		points[r] = {}
-		for k = 0, sides - 1 do
-			local angle = (k + 0.5) / sides * math.pi * 2 - math.pi / 2 - math.pi / sides * 2
-			local radius = ring[1] * (1 + rng:NextNumber(-0.025, 0.025))
-			points[r][k] = Vector3.new(math.cos(angle) * radius, ring[2], math.sin(angle) * radius)
-		end
-	end
-
-	local center = Vector3.new(0, 1.5, 0)
-	local function face(a, b, c, shade)
-		if (b - a):Cross(c - a):Dot((a + b + c) / 3 - center) < 0 then
-			b, c = c, b
-		end
-		table.insert(list, { a, b, c, shade })
-	end
-
-	local top = Vector3.new(0, 3.55, 0)
-	for k = 0, sides - 1 do
-		local n = (k + 1) % sides
-		for r = 1, #rings - 1 do
-			face(points[r][k], points[r][n], points[r + 1][n], shades[r])
-			face(points[r][k], points[r + 1][n], points[r + 1][k], shades[r])
-		end
-		face(points[#rings][k], points[#rings][n], top, shades[#rings])
-		face(points[1][n], points[1][k], Vector3.zero, shades[1])
-	end
-end
-
-local function addFace(list, rng)
-	for _, side in { -1, 1 } do
-		MapGenerator.blob(list, rng, Vector3.new(side * 0.85, 1.9, -2.2), 0.45, DARK, 0)
-		MapGenerator.blob(list, rng, Vector3.new(side * 0.85 + 0.12, 2.08, -2.63), 0.14, WHITE, 0)
-	end
-	MapGenerator.blob(list, rng, Vector3.new(0, 1.2, -2.42), 0.24, DARK, 0)
-end
-
-local accessories = {}
-
-function accessories.Sprout(list, rng, color)
-	local top = Vector3.new(0, 4.4, 0)
-	MapGenerator.prism(list, Vector3.new(0, 3.4, 0), top, 0.2, 0.14, 5, color, 0)
-	for _, side in { -1, 1 } do
-		local middle = top + Vector3.new(side * 0.7, 0.4, 0)
-		MapGenerator.prism(list, top, middle, 0.1, 0.5, 4, color, 0)
-		MapGenerator.prism(list, middle, middle + Vector3.new(side * 0.7, 0.2, 0), 0.5, 0, 4, color, 0)
-	end
-end
-
-function accessories.Starfish(list, rng, color)
-	local center = Vector3.new(0.7, 3.4, -0.2)
-	for k = 0, 4 do
-		local angle = k / 5 * math.pi * 2
-		local out = Vector3.new(math.cos(angle) * 1.3, -0.15, math.sin(angle) * 1.3)
-		MapGenerator.prism(list, center, center + out, 0.45, 0, 4, color, 0)
-	end
-	MapGenerator.blob(list, rng, center + UP * 0.1, 0.45, color:Lerp(WHITE, 0.25), 0.1)
-end
-
-function accessories.Mushroom(list, rng, color)
-	MapGenerator.prism(list, Vector3.new(0, 3.2, 0), Vector3.new(0, 4, 0), 0.6, 0.45, 6, rgb(244, 232, 208), 0)
-	MapGenerator.prism(list, Vector3.new(0, 3.8, 0), Vector3.new(0, 5.2, 0), 1.9, 0.3, 7, color, 0.3)
-end
-
-function accessories.Crystal(list, rng, color)
-	for _, data in { { 0, 0, 2.1, 0.5 }, { -0.8, 0.2, 1.4, 0.36 }, { 0.7, 0.5, 1.2, 0.32 } } do
-		local base = Vector3.new(data[1], 3, data[2])
-		local tilt = Vector3.new(data[1] * 0.45, 1, data[2] * 0.3).Unit
-		local middle = base + tilt * data[3] * 0.7
-		MapGenerator.prism(list, base, middle, data[4] * 0.8, data[4], 5, color, 0)
-		MapGenerator.prism(list, middle, base + tilt * data[3], data[4], 0, 5, color, 0)
-	end
-end
-
-function accessories.Leaf(list, rng, color)
-	local stem = Vector3.new(0, 4.1, 0)
-	local middle = Vector3.new(1, 4.5, 0)
-	MapGenerator.prism(list, Vector3.new(0, 3.4, 0), stem, 0.18, 0.12, 4, rgb(140, 90, 52), 0)
-	MapGenerator.prism(list, stem, middle, 0.1, 0.8, 4, color, 0.8)
-	MapGenerator.prism(list, middle, Vector3.new(2.2, 4.3, 0), 0.8, 0, 4, color, 0.8)
-end
-
-function accessories.Snowcap(list, rng, color)
-	MapGenerator.prism(list, Vector3.new(0, 2.85, 0), Vector3.new(0, 3.9, 0), 1.9, 0.55, 8, color, 0.2)
-	MapGenerator.blob(list, rng, Vector3.new(0, 4.15, 0), 0.6, color, 0.15)
-end
-
-function accessories.Cactus(list, rng, color)
-	for k = 0, 6 do
-		local angle = k / 7 * math.pi * 2 + 0.3
-		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
-		local base = out * 1.8 + UP * 2.5
-		MapGenerator.prism(list, base, base + out * 0.9 + UP * 0.6, 0.25, 0, 4, color, 0)
-	end
-	MapGenerator.prism(list, Vector3.new(0, 3.4, 0), Vector3.new(0, 4, 0), 0.35, 0.9, 6, rgb(255, 108, 140), 0)
-	MapGenerator.blob(list, rng, Vector3.new(0, 4.1, 0), 0.35, rgb(255, 214, 60), 0.1)
-end
-
-function accessories.Bubbles(list, rng, color)
-	MapGenerator.blob(list, rng, Vector3.new(-0.6, 3.5, 0.3), 0.75, color, 0.1)
-	MapGenerator.blob(list, rng, Vector3.new(0.9, 3.1, -0.2), 0.5, color, 0.1)
-	MapGenerator.blob(list, rng, Vector3.new(0.2, 4.4, 0), 0.32, color:Lerp(WHITE, 0.3), 0.1)
-	MapGenerator.blob(list, rng, Vector3.new(-2.2, 1.6, 0.8), 0.5, color, 0.1)
-end
-
-function accessories.Blossom(list, rng, color)
-	local center = Vector3.new(0.5, 3.6, -0.3)
-	for k = 0, 4 do
-		local angle = k / 5 * math.pi * 2
-		local out = Vector3.new(math.cos(angle), 0.15, math.sin(angle))
-		MapGenerator.prism(list, center, center + out * 0.8, 0.2, 0.6, 5, color, 0)
-		MapGenerator.prism(list, center + out * 0.8, center + out * 1.35, 0.6, 0, 5, color, 0)
-	end
-	MapGenerator.blob(list, rng, center + UP * 0.25, 0.38, rgb(255, 214, 60), 0.1)
-end
-
-function accessories.Flame(list, rng, color)
-	for _, data in { { 0, 2.3, 0.75 }, { -0.8, 1.4, 0.5 }, { 0.8, 1.6, 0.5 } } do
-		local base = Vector3.new(data[1], 3.2, 0.2)
-		local middle = base + Vector3.new(data[1] * 0.3, data[2] * 0.5, 0)
-		MapGenerator.prism(list, base, middle, data[3] * 0.6, data[3], 6, color, 0)
-		MapGenerator.prism(list, middle, base + Vector3.new(data[1] * 0.4, data[2], 0.3), data[3], 0, 6, color:Lerp(rgb(255, 232, 90), 0.5), 0)
-	end
-end
-
-function accessories.Sprinkles(list, rng, color)
-	local palette = { color, rgb(110, 190, 255), rgb(255, 206, 70), rgb(130, 222, 120) }
-	for k = 0, 8 do
-		local angle = k / 9 * math.pi * 2
-		local radius = if k % 2 == 0 then 1.2 else 0.65
-		local base = Vector3.new(math.cos(angle) * radius, 3.55 - radius * 0.35, math.sin(angle) * radius)
-		local lean = Vector3.new(rng:NextNumber(-0.5, 0.5), 0.2, rng:NextNumber(-0.5, 0.5))
-		MapGenerator.prism(list, base, base + lean, 0.16, 0.16, 4, palette[k % #palette + 1], 0)
-	end
-end
-
-local function meshTemplate(triangles, colored)
-	local low = Vector3.one * math.huge
-	local high = -low
-	for _, tri in triangles do
-		low = low:Min(tri[1]):Min(tri[2]):Min(tri[3])
-		high = high:Max(tri[1]):Max(tri[2]):Max(tri[3])
-	end
-	local center = (low + high) / 2
-
-	local mesh = AssetService:CreateEditableMesh()
-	assert(mesh, "EditableMesh memory budget exceeded")
-
-	local colorIds = {}
-	for _, tri in triangles do
-		local a, b, c = tri[1] - center, tri[2] - center, tri[3] - center
-		local cross = (b - a):Cross(c - a)
-		if cross.Magnitude < 0.0001 then
-			continue
-		end
-		local face = mesh:AddTriangle(mesh:AddVertex(a), mesh:AddVertex(b), mesh:AddVertex(c))
-		local normalId = mesh:AddNormal(cross.Unit)
-		mesh:SetFaceNormals(face, { normalId, normalId, normalId })
-		if colored then
-			local colorId = colorIds[tri[4]]
-			if not colorId then
-				colorId = mesh:AddColor(tri[4], 1)
-				colorIds[tri[4]] = colorId
-			end
-			mesh:SetFaceColors(face, { colorId, colorId, colorId })
-		end
-	end
-
-	local content = Content.fromObject(mesh)
-	pcall(function()
-		local result, stored = AssetService:CreateDataModelContentAsync(content)
-		if result == Enum.CreateContentResult.Success then
-			content = stored
-			mesh:Destroy()
-		end
-	end)
-
-	local part = AssetService:CreateMeshPartAsync(content, {
-		CollisionFidelity = Enum.CollisionFidelity.Box,
-	})
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanTouch = false
-	part.CanQuery = false
-	part.CastShadow = false
-	part.Material = Enum.Material.SmoothPlastic
-	part.Color = WHITE
-	return part
-end
 
 local templates = {}
 local shardTemplate
@@ -2129,7 +1938,7 @@ for _ = 1, 140 do
 	table.insert(shardPool, shardTemplate:Clone())
 end
 
-for _ = 1, 60 do
+for _ = 1, 220 do
 	local square = Instance.new("Part")
 	square.Anchored = true
 	square.CanCollide = false
@@ -2269,8 +2078,40 @@ end
 
 local visuals = {}
 
+local GHOST = 0.4
+
+local function styleBar(gui, ghost)
+	local top, bottom = rgb(132, 240, 110), rgb(40, 160, 62)
+	if ghost then
+		top, bottom = rgb(196, 196, 200), rgb(128, 128, 136)
+	end
+	for _, item in gui:GetDescendants() do
+		if item:IsA("UIGradient") then
+			item.Color = ColorSequence.new(top, bottom)
+		elseif item:IsA("Frame") then
+			item.BackgroundTransparency = if ghost then GHOST else 0
+		end
+	end
+end
+
+local function setGhost(visual, ghost)
+	local part = SlimeModel.pet(visual.kind, visual.face, ghost)
+	part.Transparency = if ghost then GHOST else 0
+	part.CFrame = visual.part.CFrame
+	part.Size = Vector3.zero
+	visual.gui.Parent = part
+	visual.part:Destroy()
+	part.Parent = folder
+	visual.part = part
+	visual.ghost = ghost
+	visual.born = os.clock()
+	visual.died = nil
+	styleBar(visual.gui, ghost)
+end
+
 local function add(slime)
-	if slime:GetAttribute("Dead") then
+	local pet = slime:GetAttribute("Owner") ~= nil
+	if not pet and slime:GetAttribute("Dead") then
 		return
 	end
 	local biome = slime:GetAttribute("Biome")
@@ -2279,7 +2120,10 @@ local function add(slime)
 	if not template then
 		return
 	end
-	local part = template:Clone()
+	local kind = SlimeKinds[biome][index]
+	local face = slime:GetAttribute("Face")
+	local part = if pet then SlimeModel.pet(kind, face, false) else template:Clone()
+	local size = part.Size
 	local scale = slime:GetAttribute("Scale")
 	local gui, fill = healthBar(part)
 	local to = slime:GetAttribute("To")
@@ -2295,7 +2139,11 @@ local function add(slime)
 		fill = fill,
 		color = SlimeKinds[biome][index].color,
 		scale = scale,
-		baseSize = template.Size * scale,
+		baseSize = size * scale,
+		pet = pet,
+		kind = kind,
+		face = face,
+		ghost = false,
 		facing = CFrame.Angles(0, random:NextNumber(0, math.pi * 2), 0).LookVector,
 		health = slime:GetAttribute("Health"),
 		born = os.clock(),
@@ -2306,21 +2154,27 @@ local function add(slime)
 		died = nil,
 		gone = false,
 	}
+	if pet then
+		styleBar(gui, false)
+	end
 end
 
 local slimeFolder = workspace:WaitForChild("Slimes")
 
-slimeFolder.ChildAdded:Connect(add)
-slimeFolder.ChildRemoved:Connect(function(slime)
+local function removeVisual(slime)
 	local visual = visuals[slime]
 	if visual then
 		visual.part:Destroy()
 		visuals[slime] = nil
 	end
-end)
+end
 
-for _, slime in slimeFolder:GetChildren() do
-	add(slime)
+for _, source in { slimeFolder, workspace:WaitForChild("Pets") } do
+	source.ChildAdded:Connect(add)
+	source.ChildRemoved:Connect(removeVisual)
+	for _, slime in source:GetChildren() do
+		add(slime)
+	end
 end
 
 local function update(slime, visual, dt, clock, now, cameraPosition)
@@ -2341,10 +2195,38 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 		end
 	end
 	visual.health = health
-	visual.fill.Size = UDim2.fromScale(health / slime:GetAttribute("MaxHealth"), 1)
-	visual.fill.Visible = health > 0
+	visual.fill.Size = UDim2.fromScale(if visual.pet and dead then 1 else health / slime:GetAttribute("MaxHealth"), 1)
+	visual.fill.Visible = health > 0 or (visual.pet and dead)
 
-	if dead then
+	if visual.pet then
+		if dead and not visual.ghost then
+			visual.died = visual.died or clock
+			local t = (clock - visual.died) / 0.45
+			if t < 1 then
+				visual.part.Transparency = GHOST * t
+				visual.part.Size = visual.baseSize * (1 - t * t)
+				visual.part.CFrame = CFrame.lookAlong(position + UP * (visual.baseSize.Y * 0.4 + t * 2), visual.facing)
+				return
+			end
+			puff(position + UP * 1.5, radius)
+			setGhost(visual, true)
+		elseif not dead and visual.ghost then
+			setGhost(visual, false)
+			splash(position, visual.color, radius, 10, 1)
+		end
+		if visual.ghost then
+			local grow = math.min((clock - visual.born) / 0.4, 1)
+			local size = visual.baseSize * grow
+			local direction = (slime:GetAttribute("To") - slime:GetAttribute("From")) * Vector3.new(1, 0, 1)
+			if direction.Magnitude > 0.2 then
+				visual.facing = direction.Unit
+			end
+			visual.part.Size = size
+			visual.part.CFrame = CFrame.lookAlong(position + UP * (size.Y / 2 + 1 + 0.35 * math.sin(clock * 2.5 + visual.phase)), visual.facing)
+			visual.gui.StudsOffsetWorldSpace = UP * (size.Y / 2 + 0.8)
+			return
+		end
+	elseif dead then
 		visual.died = visual.died or clock
 		local shrink = 1 - (clock - visual.died) / 0.3
 		if shrink <= 0 then
@@ -2384,6 +2266,9 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 
 	local direction = slime:GetAttribute("To") - slime:GetAttribute("From")
 	direction = Vector3.new(direction.X, 0, direction.Z)
+	if slime:GetAttribute("Reverse") then
+		direction = -direction
+	end
 	if direction.Magnitude > 0.2 and since > 0.4 then
 		local blended = visual.facing:Lerp(direction.Unit, 1 - math.exp(-10 * dt))
 		visual.facing = if blended.Magnitude > 0.01 then blended.Unit else direction.Unit
@@ -2656,21 +2541,7 @@ local HOLD = 3
 local WIDTH, HEIGHT = 420, 84
 local ICON = 104
 
-local styles = {
-	Meadow = { "Meadow", rgb(96, 192, 66), rgb(224, 255, 180) },
-	Beach = { "Sunny Beach", rgb(46, 184, 206), rgb(255, 236, 170) },
-	Forest = { "Deep Forest", rgb(42, 128, 84), rgb(196, 246, 190) },
-	Peaks = { "High Peaks", rgb(80, 138, 168), rgb(214, 250, 255) },
-	Autumn = { "Autumn Woods", rgb(214, 108, 46), rgb(255, 228, 150) },
-	Snowfield = { "Snowfield", rgb(112, 164, 224), rgb(236, 248, 255) },
-	Desert = { "Dry Desert", rgb(214, 148, 70), rgb(255, 238, 184) },
-	Swamp = { "Murky Swamp", rgb(100, 118, 66), rgb(214, 236, 140) },
-	CherryBlossom = { "Cherry Blossom", rgb(232, 118, 164), rgb(255, 230, 240) },
-	Volcano = { "Volcano", rgb(104, 62, 70), rgb(255, 172, 72) },
-	CrystalCaves = { "Crystal Caves", rgb(86, 72, 156), rgb(160, 244, 248) },
-	MushroomGrove = { "Mushroom Grove", rgb(128, 92, 172), rgb(255, 204, 226) },
-	CandyLand = { "Candy Land", rgb(255, 130, 180), rgb(255, 248, 196) },
-}
+local styles = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("BiomePalette"))
 
 local player = Players.LocalPlayer
 
@@ -2741,6 +2612,31 @@ local outline = make("UIStroke", title, { Color = PolyArt.Ink, Thickness = 3 })
 local tint = make("UIGradient", title, { Rotation = 90 })
 
 local shown = 0
+local baked = {}
+
+local function pacer()
+	local start = os.clock()
+	return function()
+		if os.clock() - start > 0.004 then
+			task.wait()
+			start = os.clock()
+		end
+	end
+end
+
+local function bake(biome)
+	local art = baked[biome]
+	if not art then
+		local style = styles[biome]
+		local pause = pacer()
+		art = {
+			ribbon = ribbonImage and PolyArt.ribbon(WIDTH, HEIGHT, style[2], #style[1] * 13, pause),
+			icon = iconImage and PolyArt.icon(biome, ICON, pause),
+		}
+		baked[biome] = art
+	end
+	return art
+end
 
 local function announce(biome)
 	local style = styles[biome]
@@ -2752,13 +2648,17 @@ local function announce(biome)
 	local name, main, accent = style[1], style[2], style[3]
 
 	banner.Visible = false
+	local art = bake(biome)
+	if token ~= shown then
+		return
+	end
 	if ribbonImage then
-		PolyArt.write(ribbonImage, PolyArt.ribbon(WIDTH, HEIGHT, main, #name * 13))
+		PolyArt.write(ribbonImage, art.ribbon)
 	else
 		ribbon.BackgroundColor3 = main
 	end
 	if iconImage then
-		PolyArt.write(iconImage, PolyArt.icon(biome, ICON))
+		PolyArt.write(iconImage, art.icon)
 	end
 	title.Text = name
 	outline.Color = main:Lerp(Color3.new(0, 0, 0), 0.65)
@@ -2791,6 +2691,13 @@ end
 
 local current = nil
 
+task.spawn(function()
+	for biome in styles do
+		bake(biome)
+		task.wait()
+	end
+end)
+
 while true do
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -2798,7 +2705,7 @@ while true do
 		local biome = MapGenerator.biomeName(seed, root.Position.Z)
 		if biome ~= current then
 			current = biome
-			announce(biome)
+			task.spawn(announce, biome)
 		end
 	end
 	task.wait(0.2)
@@ -2806,7 +2713,7 @@ end
 ]]></string>
           <int64 name="SourceAssetId">-1</int64>
           <BinaryString name="Tags"></BinaryString>
-          <UniqueId name="UniqueId">4b0ea02e2921105acb1b1aac00000001</UniqueId>
+          <UniqueId name="UniqueId">61402908a20d77becb1b1b7900000001</UniqueId>
         </Properties>
       </Item>
       <Item class="LocalScript" referent="38">
@@ -2831,6 +2738,8 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local BiomePalette = require(ReplicatedStorage.UI:WaitForChild("BiomePalette"))
+local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 
 local rgb = Color3.fromRGB
 local WHITE = rgb(255, 255, 255)
@@ -2886,19 +2795,28 @@ local function panelImage(width, height, color, cut, seed)
 	return PolyArt.image(PolyArt.panel(width, height, color, cut, seed))
 end
 
-local WINDOW_COLOR = rgb(255, 226, 176)
-local SLOT_COLOR = rgb(226, 182, 130)
+local BASE = rgb(225, 225, 225)
+local FADE = TweenInfo.new(0.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+local WINDOW_COLOR = BASE
+local SLOT_COLOR = BASE
+
+local themed = { window = {}, slot = {}, button = {}, header = {} }
+
+local function theme(role, instance)
+	table.insert(themed[role], instance)
+	return instance
+end
 
 local windowImage = panelImage(560, 400, WINDOW_COLOR, 30, 11)
 local slotImage = panelImage(72, 72, SLOT_COLOR, 14, 23)
-local buttonImage = panelImage(88, 88, rgb(255, 210, 120), 20, 5)
+local buttonImage = panelImage(88, 88, BASE, 20, 5)
 local closeImage = panelImage(52, 52, rgb(240, 74, 84), 14, 9)
 
 local function slot(parent, position, size)
-	return art("ImageLabel", parent, slotImage, SLOT_COLOR, {
+	return theme("slot", art("ImageLabel", parent, slotImage, SLOT_COLOR, {
 		Position = position,
 		Size = UDim2.fromOffset(size, size),
-	})
+	}))
 end
 
 local function action(parent, value, color, position, seed)
@@ -2925,10 +2843,10 @@ local builders = {}
 function builders.Inventory(body)
 	for row = 0, 2 do
 		for column = 0, 5 do
-			slot(body, UDim2.fromOffset(19 + column * 83, 12 + row * 83), 72)
+			slot(body, UDim2.fromOffset(19 + column * 83, 12 + row * 83), 72).Name = "PetSlot" .. (row * 6 + column + 1)
 		end
 	end
-	text(body, "0 / 18", UDim2.fromOffset(200, 26), UDim2.new(0.5, 0, 1, -24), 20, CREAM)
+	text(body, "0 pets", UDim2.fromOffset(300, 26), UDim2.new(0.5, 0, 1, -24), 20, CREAM).Name = "PetCount"
 end
 
 function builders.Trade(body)
@@ -2949,10 +2867,13 @@ end
 function builders.Shop(body)
 	local card = panelImage(150, 220, SLOT_COLOR, 18, 41)
 	for column = 0, 2 do
-		art("ImageLabel", body, card, SLOT_COLOR, {
+		local panel = theme("slot", art("ImageLabel", body, card, SLOT_COLOR, {
 			Position = UDim2.fromOffset(20 + column * 165, 16),
 			Size = UDim2.fromOffset(150, 220),
-		})
+		}))
+		if column == 0 then
+			panel.Name = "PetsSlot"
+		end
 	end
 	text(body, "Coming soon", UDim2.fromOffset(300, 30), UDim2.new(0.5, 0, 1, -30), 24, CREAM)
 end
@@ -2973,15 +2894,43 @@ local function fit()
 	return math.clamp(math.min(viewport.X / 720, viewport.Y / 620), 0.45, 1.25)
 end
 
+local HOME = UDim2.fromScale(0.5, 0.52)
+local BELOW = UDim2.fromScale(0.5, 1.6)
+local LEFT = UDim2.fromScale(-0.6, 0.52)
+local RIGHT = UDim2.fromScale(1.6, 0.52)
+local ORDER = { Inventory = 1, Trade = 2, Shop = 3 }
+
+local function slide(window, goal, direction, hide)
+	local tween = TweenService:Create(window, TweenInfo.new(0.35, Enum.EasingStyle.Quint, direction), { Position = goal })
+	if hide then
+		tween.Completed:Once(function(state)
+			if state == Enum.PlaybackState.Completed then
+				window.Visible = false
+			end
+		end)
+	end
+	tween:Play()
+end
+
 local function show(name)
-	opened = if opened == name then nil else name
-	for key, window in windows do
-		window.Visible = key == opened
+	local previous = opened
+	opened = if previous == name then nil else name
+	if opened == "Inventory" then
+		gui:FindFirstChild("Dot", true).Visible = false
+	end
+	local forward = previous and opened and ORDER[opened] > ORDER[previous]
+	if previous then
+		local goal = if not opened then BELOW elseif forward then LEFT else RIGHT
+		slide(windows[previous], goal, if opened then Enum.EasingDirection.Out else Enum.EasingDirection.In, true)
 	end
 	if opened then
-		local scale = scales[opened]
-		scale.Scale = fit() * 0.8
-		TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Back), { Scale = fit() }):Play()
+		local window = windows[opened]
+		scales[opened].Scale = fit()
+		if not window.Visible then
+			window.Position = if not previous then BELOW elseif forward then RIGHT else LEFT
+			window.Visible = true
+		end
+		slide(window, HOME, Enum.EasingDirection.Out)
 	end
 end
 
@@ -2995,7 +2944,8 @@ local barScale = make("UIScale", bar, {})
 make("UIListLayout", bar, { Padding = UDim.new(0, 18), SortOrder = Enum.SortOrder.LayoutOrder })
 
 for order, menu in menus do
-	local button = art("ImageButton", bar, buttonImage, rgb(255, 210, 120), {
+	local button = art("ImageButton", bar, buttonImage, BASE, {
+		Name = menu.name,
 		LayoutOrder = order,
 		Size = UDim2.fromOffset(88, 88),
 		AutoButtonColor = false,
@@ -3013,7 +2963,20 @@ for order, menu in menus do
 		text(button, menu.hint, UDim2.fromOffset(20, 20), UDim2.fromOffset(16, 14), 14, CREAM)
 	end
 
-	local hover = make("UIScale", button, {})
+	local hover = make("UIScale", button, { Name = "Hover" })
+	local dot = menu.name == "Inventory" and make("Frame", button, {
+		Name = "Dot",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -10, 0, 10),
+		Size = UDim2.fromOffset(22, 22),
+		BackgroundColor3 = rgb(240, 56, 66),
+		Visible = false,
+		ZIndex = 4,
+	})
+	if dot then
+		make("UICorner", dot, { CornerRadius = UDim.new(1, 0) })
+		make("UIStroke", dot, { Color = WHITE, Thickness = 2 })
+	end
 	local function grow(amount)
 		TweenService:Create(hover, TweenInfo.new(0.12), { Scale = amount }):Play()
 	end
@@ -3036,14 +2999,17 @@ for order, menu in menus do
 		Visible = false,
 		ZIndex = 2,
 	})
+	theme("button", button)
+	theme("window", window)
 	scales[menu.name] = make("UIScale", window, {})
 	windows[menu.name] = window
 
-	local header = art("ImageLabel", window, panelImage(280, 64, menu.color, 18, order * 7), menu.color, {
+	local header = art("ImageLabel", window, panelImage(280, 64, BASE, 18, order * 7), BASE, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(0.5, 0, 0, 8),
 		Size = UDim2.fromOffset(280, 64),
 	})
+	theme("header", header)
 	text(header, menu.name, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 36)
 
 	local close = art("ImageButton", window, closeImage, rgb(240, 74, 84), {
@@ -3066,8 +3032,39 @@ for order, menu in menus do
 	builders[menu.name](body)
 end
 
+local counter = make("Frame", gui, {
+	Name = "CoinCounter",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -14, 0, 70),
+	Size = UDim2.fromOffset(180, 56),
+})
+local counterScale = make("UIScale", counter, {})
+local panel = theme("button", art("ImageLabel", counter, panelImage(180, 56, BASE, 16, 53), BASE, {
+	Name = "Panel",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(1, 1),
+}))
+make("UIScale", panel, { Name = "Bounce" })
+local coinImage = PolyArt.image(PolyArt.icon("Coin", 48))
+art("ImageLabel", panel, coinImage, rgb(255, 206, 62), {
+	Name = "Icon",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0, 30, 0.5, 0),
+	Size = UDim2.fromOffset(44, 44),
+})
+text(panel, "0", UDim2.fromOffset(116, 30), UDim2.new(0, 114, 0.5, 0), 26).Name = "Amount"
+
+gui:GetAttributeChangedSignal("Close"):Connect(function()
+	if opened then
+		show(opened)
+	end
+end)
+
 local function resize()
 	barScale.Scale = fit()
+	counterScale.Scale = fit()
 	if opened then
 		scales[opened].Scale = fit()
 	end
@@ -3089,14 +3086,797 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		end
 	end
 end)
+
+local function tint(color)
+	local boost = 255 / 225
+	return Color3.new(math.min(color.R * boost, 1), math.min(color.G * boost, 1), math.min(color.B * boost, 1))
+end
+
+local function recolor(biome, instant)
+	local style = BiomePalette[biome]
+	if not style then
+		return
+	end
+	local main, accent = style[2], style[3]
+	local colors = {
+		window = accent:Lerp(main, 0.25),
+		slot = accent:Lerp(main, 0.6),
+		button = accent:Lerp(main, 0.3),
+		header = main,
+	}
+	for role, instances in themed do
+		for _, instance in instances do
+			local goal = if instance.BackgroundTransparency < 1
+				then { BackgroundColor3 = colors[role] }
+				else { ImageColor3 = tint(colors[role]) }
+			if instant then
+				for property, value in goal do
+					instance[property] = value
+				end
+			else
+				TweenService:Create(instance, FADE, goal):Play()
+			end
+		end
+	end
+end
+
+while not ReplicatedStorage:GetAttribute("MapSeed") do
+	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
+end
+
+local seed = ReplicatedStorage:GetAttribute("MapSeed")
+local current = nil
+
+while true do
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root then
+		local biome = MapGenerator.biomeName(seed, root.Position.Z)
+		if biome ~= current then
+			recolor(biome, current == nil)
+			current = biome
+		end
+	end
+	task.wait(0.1)
+end
 ]]></string>
           <int64 name="SourceAssetId">-1</int64>
           <BinaryString name="Tags"></BinaryString>
-          <UniqueId name="UniqueId">49b0fde1add15feacb1b1aac00000002</UniqueId>
+          <UniqueId name="UniqueId">5d423895d38faf98cb1b1b7900000002</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="39">
+        <Properties>
+          <string name="Name">CoinClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local AssetService = game:GetService("AssetService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
+local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local remote = ReplicatedStorage:WaitForChild("CoinDrop")
+
+local rgb = Color3.fromRGB
+local UP = Vector3.new(0, 1, 0)
+local PICKUP = 10
+local LIFETIME = 60
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local panel = playerGui:WaitForChild("Menus"):WaitForChild("CoinCounter"):WaitForChild("Panel")
+local icon = panel:WaitForChild("Icon")
+local amount = panel:WaitForChild("Amount")
+local bounce = panel:WaitForChild("Bounce")
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "CoinFlight"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ScreenInsets = Enum.ScreenInsets.None
+gui.DisplayOrder = 5
+gui.Parent = playerGui
+
+local folder = Instance.new("Folder")
+folder.Name = "CoinVisuals"
+folder.Parent = workspace
+
+local function buildTemplate()
+	local mesh = AssetService:CreateEditableMesh()
+	assert(mesh, "EditableMesh memory budget exceeded")
+	local function face(a, b, c, color)
+		local triangle = mesh:AddTriangle(mesh:AddVertex(a), mesh:AddVertex(b), mesh:AddVertex(c))
+		local normal = mesh:AddNormal((b - a):Cross(c - a).Unit)
+		mesh:SetFaceNormals(triangle, { normal, normal, normal })
+		local id = mesh:AddColor(color, 1)
+		mesh:SetFaceColors(triangle, { id, id, id })
+	end
+	local function point(k, radius, z)
+		local angle = k / 10 * math.pi * 2
+		return Vector3.new(math.cos(angle) * radius, math.sin(angle) * radius, z)
+	end
+	local gold, edge, shine = rgb(255, 206, 62), rgb(224, 150, 30), rgb(255, 236, 140)
+	for k = 0, 9 do
+		local n = k + 1
+		face(point(k, 1.1, -0.18), point(n, 1.1, -0.18), point(n, 1.1, 0.18), edge)
+		face(point(k, 1.1, -0.18), point(n, 1.1, 0.18), point(k, 1.1, 0.18), edge)
+		for _, side in { -1, 1 } do
+			local function quad(a, b, c, d, color)
+				if side == 1 then
+					face(a, b, c, color)
+					face(a, c, d, color)
+				else
+					face(a, c, b, color)
+					face(a, d, c, color)
+				end
+			end
+			local z = 0.18 * side
+			quad(point(k, 0.82, z), point(k, 1.1, z), point(n, 1.1, z), point(n, 0.82, z), edge)
+			local middle = Vector3.new(0, 0, 0.3 * side)
+			if side == 1 then
+				face(middle, point(k, 0.82, z), point(n, 0.82, z), if k % 2 == 0 then gold else shine)
+			else
+				face(middle, point(n, 0.82, z), point(k, 0.82, z), if k % 2 == 0 then gold else shine)
+			end
+		end
+	end
+	return AssetService:CreateMeshPartAsync(Content.fromObject(mesh), {
+		CollisionFidelity = Enum.CollisionFidelity.Box,
+	})
+end
+
+local ok, template = pcall(buildTemplate)
+if not ok then
+	warn("Coin mesh unavailable: " .. tostring(template))
+	template = Instance.new("Part")
+	template.Size = Vector3.new(2.2, 2.2, 0.4)
+	template.Color = rgb(255, 206, 62)
+end
+template.Anchored = true
+template.CanCollide = false
+template.CanTouch = false
+template.CanQuery = false
+template.CastShadow = false
+template.Material = Enum.Material.SmoothPlastic
+
+local image = PolyArt.image(PolyArt.icon("Coin", 64))
+
+local params = RaycastParams.new()
+params.FilterType = Enum.RaycastFilterType.Include
+params.FilterDescendantsInstances = { workspace:WaitForChild("Trail") }
+
+local coins = {}
+local flying = 0
+
+local function render()
+	amount.Text = tostring(math.max((player:GetAttribute("Coins") or 0) - flying, 0))
+end
+player:GetAttributeChangedSignal("Coins"):Connect(render)
+render()
+
+local function arrive()
+	flying -= 1
+	render()
+	bounce.Scale = 1.25
+	TweenService:Create(bounce, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+end
+
+local function flyToCounter(position)
+	local camera = workspace.CurrentCamera
+	local point = camera:WorldToViewportPoint(position)
+	local sprite = Instance.new(if image then "ImageLabel" else "Frame")
+	sprite.AnchorPoint = Vector2.new(0.5, 0.5)
+	sprite.Position = UDim2.fromOffset(point.X, point.Y)
+	sprite.Size = UDim2.fromOffset(56, 56)
+	sprite.BorderSizePixel = 0
+	if image then
+		sprite.BackgroundTransparency = 1
+		sprite.ImageContent = Content.fromObject(image)
+	else
+		sprite.BackgroundColor3 = rgb(255, 206, 62)
+	end
+	sprite.Parent = gui
+
+	local target = icon.AbsolutePosition + icon.AbsoluteSize / 2 - gui.AbsolutePosition
+	local tween = TweenService:Create(sprite, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		Position = UDim2.fromOffset(target.X, target.Y),
+		Size = UDim2.fromOffset(14, 14),
+		Rotation = 360,
+	})
+	tween.Completed:Once(function()
+		sprite:Destroy()
+		arrive()
+	end)
+	tween:Play()
+end
+
+local function remove(id)
+	coins[id].part:Destroy()
+	coins[id] = nil
+end
+
+remote.OnClientEvent:Connect(function(kind, id, position)
+	if kind == "drop" then
+		local angle = math.random() * math.pi * 2
+		local spot = position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * (1 + math.random() * 3)
+		local hit = workspace:Raycast(spot + UP * 8, -UP * 24, params)
+		local part = template:Clone()
+		part.CFrame = CFrame.new(position + UP * 2)
+		part.Parent = folder
+		coins[id] = {
+			part = part,
+			from = position + UP * 2,
+			rest = (if hit then hit.Position else position) + UP * 1.6,
+			born = os.clock(),
+			phase = math.random() * 6,
+			asked = 0,
+		}
+	elseif kind == "taken" and coins[id] then
+		coins[id].taken = os.clock()
+		coins[id].start = coins[id].part.Position
+		flying += 1
+		render()
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	local clock = os.clock()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	for id, coin in coins do
+		local age = clock - coin.born
+		local spin = CFrame.Angles(0, clock * 3 + coin.phase, 0)
+		if coin.taken then
+			local t = math.min((clock - coin.taken) / 0.25, 1)
+			local goal = if root then root.Position else coin.start
+			local position = coin.start:Lerp(goal, t * t)
+			coin.part.CFrame = CFrame.new(position) * spin
+			if t >= 1 then
+				flyToCounter(position)
+				remove(id)
+			end
+		elseif age > LIFETIME then
+			remove(id)
+		else
+			local t = math.min(age / 0.45, 1)
+			local position = coin.from:Lerp(coin.rest, t) + UP * math.sin(t * math.pi) * 3
+			if t >= 1 then
+				position += UP * math.sin(clock * 2.5 + coin.phase) * 0.25
+				if root and clock - coin.asked > 1 and (root.Position - position).Magnitude < PICKUP then
+					coin.asked = clock
+					remote:FireServer(id)
+				end
+			end
+			coin.part.CFrame = CFrame.new(position) * spin
+		end
+	end
+end)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">7c31c434b4c0a7cbcb1b1f7c00000001</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="40">
+        <Properties>
+          <string name="Name">PetClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Slimes = ReplicatedStorage:WaitForChild("Slimes")
+local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
+local SlimeModel = require(Slimes:WaitForChild("SlimeModel"))
+local PetConfig = require(Slimes:WaitForChild("PetConfig"))
+local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
+local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local buy = ReplicatedStorage:WaitForChild("BuyPetJar")
+local equipRemote = ReplicatedStorage:WaitForChild("EquipPet")
+
+local rgb = Color3.fromRGB
+local UP = Vector3.new(0, 1, 0)
+local WHITE = rgb(255, 255, 255)
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local function make(className, parent, properties)
+	local instance = Instance.new(className)
+	for key, value in properties do
+		instance[key] = value
+	end
+	instance.Parent = parent
+	return instance
+end
+
+local function label(parent, value, position, size, color)
+	local text = make("TextLabel", parent, {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = position,
+		Size = size,
+		FontFace = Font.new(PolyArt.Font),
+		Text = value,
+		TextScaled = true,
+		TextColor3 = color or WHITE,
+	})
+	make("UIStroke", text, { Color = PolyArt.Ink, Thickness = 2 })
+	return text
+end
+
+local function piece(parent, from, to, radius, sides, color, transparency)
+	local triangles = {}
+	MapGenerator.prism(triangles, UP * from, UP * to, radius, radius, sides, color, 0)
+	local part, center = SlimeModel.meshTemplate(triangles, true)
+	part.Transparency = transparency or 0
+	part.CFrame = CFrame.new(center)
+	part.Parent = parent
+	return { part = part, center = center, size = part.Size }
+end
+
+local function jar(parent, color, lidColor)
+	return {
+		contents = piece(parent, 0.2, 2.5, 1.5, 8, color),
+		glass = piece(parent, 0, 3.2, 1.75, 8, rgb(210, 240, 255), 0.7),
+		rim = piece(parent, 3.2, 3.55, 1.35, 8, rgb(170, 214, 236)),
+		lid = piece(parent, 3.55, 4.2, 1.6, 8, lidColor),
+	}
+end
+
+local function viewport(parent, properties, eye, look)
+	local frame = make("ViewportFrame", parent, properties)
+	frame.BackgroundTransparency = 1
+	frame.Ambient = rgb(180, 180, 195)
+	frame.LightColor = WHITE
+	frame.LightDirection = Vector3.new(-0.4, -1, 0.7)
+	local camera = make("Camera", frame, { FieldOfView = 35, CFrame = CFrame.lookAt(eye, look) })
+	frame.CurrentCamera = camera
+	return frame
+end
+
+local overlay = make("ScreenGui", playerGui, {
+	Name = "PetReveal",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	DisplayOrder = 10,
+	ScreenInsets = Enum.ScreenInsets.None,
+})
+
+local revealing = false
+
+local ground = RaycastParams.new()
+ground.FilterType = Enum.RaycastFilterType.Include
+ground.FilterDescendantsInstances = { workspace:WaitForChild("Trail") }
+
+local stage = make("Folder", workspace, { Name = "PetJar" })
+
+local function flyToInventory(kind, face, world)
+	local button = playerGui.Menus:FindFirstChild("Dot", true).Parent
+	local point = workspace.CurrentCamera:WorldToViewportPoint(world)
+	local from = Vector2.new(point.X, point.Y)
+	local sprite = viewport(overlay, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(from.X, from.Y),
+		Size = UDim2.fromOffset(40, 40),
+	}, Vector3.new(0, 5, -14), Vector3.new(0, 2.2, 0))
+	local part, center = SlimeModel.pet(kind, face)
+	part.CFrame = CFrame.new(center)
+	part.Parent = sprite
+
+	local elapsed = 0
+	while elapsed < 1.4 do
+		elapsed += RunService.RenderStepped:Wait()
+		local t = math.min(elapsed / 1.4, 1)
+		local eased = TweenService:GetValue(t, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+		local target = button.AbsolutePosition + button.AbsoluteSize / 2 - overlay.AbsolutePosition
+		local lift = from - Vector2.new(0, 220)
+		local position = from:Lerp(lift, eased):Lerp(lift:Lerp(target, eased), eased)
+		local size
+		if t < 0.45 then
+			size = 40 + 150 * TweenService:GetValue(t / 0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+		else
+			size = 190 - 170 * TweenService:GetValue((t - 0.45) / 0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		end
+		sprite.Position = UDim2.fromOffset(position.X, position.Y)
+		sprite.Size = UDim2.fromOffset(size, size)
+		part.CFrame = CFrame.Angles(0, eased * math.pi * 2, 0) * CFrame.new(center)
+	end
+	sprite:Destroy()
+
+	local hover = button.Hover
+	hover.Scale = 1.35
+	TweenService:Create(hover, TweenInfo.new(0.4, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	local inventory = playerGui.Menus:FindFirstChild("PetSlot1", true)
+	local window = inventory:FindFirstAncestorOfClass("ImageButton")
+	button.Dot.Visible = not (window and window.Visible)
+end
+
+local function reveal(pet, jarType)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	local rarity = PetConfig.Rarities[pet.rarity]
+	local kind = SlimeKinds[pet.biome][pet.kind]
+
+	local look = workspace.CurrentCamera.CFrame.LookVector * Vector3.new(1, 0, 1)
+	look = if look.Magnitude > 0.1 then look.Unit else root.CFrame.LookVector
+	local spot = root.Position + look * 9
+	local hit = workspace:Raycast(spot + UP * 10, -UP * 40, ground)
+	spot = if hit then hit.Position else spot - UP * 3
+	local anchor = CFrame.lookAt(spot, Vector3.new(root.Position.X, spot.Y, root.Position.Z))
+
+	local parts = jar(stage, rarity.color, jarType.lid)
+	local function place(item, scale, offset)
+		item.part.Size = item.size * scale
+		item.part.CFrame = anchor * offset * CFrame.new(item.center * scale)
+	end
+	for _, item in parts do
+		place(item, 0.01, CFrame.identity)
+	end
+
+	local start = os.clock()
+	local labels = {}
+	local popped = false
+	local landed = false
+	while true do
+		local t = os.clock() - start
+		if t < 1.8 then
+			local scale = math.max(TweenService:GetValue(math.min(t / 0.5, 1), Enum.EasingStyle.Back, Enum.EasingDirection.Out), 0.01)
+			local power = math.clamp((t - 0.5) / 1.3, 0, 1) ^ 2 * 0.28
+			local tilt = CFrame.Angles(0, 0, math.sin(t * 34) * power)
+			for _, item in parts do
+				place(item, scale, tilt)
+			end
+		else
+			local open = t - 1.8
+			if not popped then
+				popped = true
+				table.insert(labels, label(overlay, kind.name .. "  " .. pet.face, UDim2.fromScale(0.5, 0.72), UDim2.fromScale(0.8, 0.06)))
+				table.insert(labels, label(overlay, rarity.name, UDim2.fromScale(0.5, 0.79), UDim2.fromScale(0.6, 0.05), rarity.color))
+				task.spawn(function()
+					local ok, message = pcall(flyToInventory, kind, pet.face, anchor:PointToWorldSpace(UP * 2))
+					if not ok then
+						warn("Pet flight failed: " .. tostring(message))
+					end
+					landed = true
+				end)
+			end
+			local shrink = math.max(1 - math.max(open - 0.9, 0) / 0.3, 0.01)
+			for name, item in parts do
+				if name ~= "lid" then
+					place(item, shrink, CFrame.identity)
+				end
+				if shrink <= 0.01 then
+					item.part.Transparency = 1
+				end
+			end
+			local lid = parts.lid
+			lid.part.Size = lid.size * shrink
+			lid.part.CFrame = anchor * CFrame.new(lid.center + Vector3.new(open * 7, math.max(open * 14 - open * open * 12, -3.5), 0)) * CFrame.Angles(0, 0, -open * 9)
+			if landed and open > 2.4 then
+				break
+			end
+		end
+		RunService.RenderStepped:Wait()
+	end
+
+	stage:ClearAllChildren()
+	for _, item in labels do
+		item:Destroy()
+	end
+end
+
+local function setupInventory()
+	local menus = playerGui:WaitForChild("Menus")
+	local count = menus:FindFirstChild("PetCount", true)
+	while not count do
+		task.wait(0.2)
+		count = menus:FindFirstChild("PetCount", true)
+	end
+	local page = 0
+	local pager = make("TextButton", count, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
+
+	local function refresh()
+		local value = player:GetAttribute("PetInventory") or ""
+		local list = if value == "" then {} else string.split(value, ";")
+		local pages = math.max(math.ceil(#list / 18), 1)
+		page %= pages
+		count.Text = if pages > 1 then `{#list} pets  -  page {page + 1}/{pages} >` else `{#list} pets`
+		local equipped = player:GetAttribute("Pet")
+		local marked = false
+		for index = 1, 18 do
+			local slot = menus:FindFirstChild("PetSlot" .. index, true)
+			local old = slot:FindFirstChild("Pet")
+			if old then
+				old:Destroy()
+			end
+			local entry = list[#list - page * 18 - index + 1]
+			if not entry then
+				continue
+			end
+			local data = string.split(entry, "|")
+			local kind = SlimeKinds[data[1]][tonumber(data[2])]
+			local button = make("TextButton", slot, { Name = "Pet", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
+			local view = viewport(button, { Size = UDim2.fromScale(1, 1) }, Vector3.new(0, 5, -14), Vector3.new(0, 2.2, 0))
+			local part, center = SlimeModel.pet(kind, data[3])
+			part.CFrame = CFrame.new(center)
+			part.Parent = view
+			make("UICorner", button, { CornerRadius = UDim.new(0, 10) })
+			local active = entry == equipped and not marked
+			marked = marked or active
+			make("UIStroke", button, {
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+				Color = if active then WHITE else PetConfig.Rarities[tonumber(data[4])].color,
+				Thickness = if active then 5 else 2,
+			})
+			button.Activated:Connect(function()
+				equipRemote:FireServer(entry)
+			end)
+		end
+	end
+
+	pager.Activated:Connect(function()
+		page += 1
+		refresh()
+	end)
+	player:GetAttributeChangedSignal("PetInventory"):Connect(refresh)
+	player:GetAttributeChangedSignal("Pet"):Connect(refresh)
+	refresh()
+end
+
+local Biomes = require(ReplicatedStorage.Map:WaitForChild("Biomes"))
+
+local function box(className, parent, position, size, color, properties)
+	local instance = make(className, parent, {
+		Position = position,
+		Size = size,
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+	})
+	for key, value in properties or {} do
+		instance[key] = value
+	end
+	make("UICorner", instance, { CornerRadius = UDim.new(0, 10) })
+	return instance
+end
+
+local function plain(className, parent, position, size, color, value)
+	local button = box(className, parent, position, size, color, { Text = "" })
+	label(button, value, UDim2.fromScale(0.5, 0.5), UDim2.new(1, -8, 0.8, 0))
+	return button
+end
+
+local function buyJar(index, price)
+	if revealing then
+		return
+	end
+	revealing = true
+	local jarType = PetConfig.Jars[index]
+	local sent, pet, reason = pcall(buy.InvokeServer, buy, index)
+	if sent and pet then
+		playerGui.Menus:SetAttribute("Close", os.clock())
+		local shown, problem = pcall(reveal, pet, jarType)
+		if not shown then
+			warn("Pet reveal failed: " .. tostring(problem))
+			overlay:ClearAllChildren()
+			stage:ClearAllChildren()
+		end
+	else
+		price.Text = if sent then reason else "Try again"
+		task.wait(1.5)
+		price.Text = jarType.price .. " Coins"
+	end
+	revealing = false
+end
+
+local function buildJars(page)
+	for index, jarType in PetConfig.Jars do
+		local card = box("TextButton", page, UDim2.fromOffset(4 + (index - 1) * 128, 4), UDim2.fromOffset(122, 262), rgb(58, 48, 74), { Text = "" })
+		label(card, jarType.name, UDim2.new(0.5, 0, 0, 18), UDim2.fromOffset(114, 24))
+		local view = viewport(card, {
+			Position = UDim2.fromOffset(6, 34),
+			Size = UDim2.fromOffset(110, 100),
+		}, Vector3.new(0, 5, -12), Vector3.new(0, 2.1, 0))
+		local best = 1
+		for rarity, chance in jarType.odds do
+			if chance > 0 then
+				best = rarity
+			end
+			local info = PetConfig.Rarities[rarity]
+			label(card, `{info.name} {chance}%`, UDim2.new(0.5, 0, 0, 134 + rarity * 16), UDim2.fromOffset(112, 15), info.color)
+		end
+		local price = label(card, jarType.price .. " Coins", UDim2.new(0.5, 0, 1, -20), UDim2.fromOffset(112, 24), rgb(255, 220, 80))
+		card.Activated:Connect(function()
+			buyJar(index, price)
+		end)
+		local ok, message = pcall(jar, view, PetConfig.Rarities[best].color, jarType.lid)
+		if not ok then
+			warn("Jar preview unavailable: " .. tostring(message))
+		end
+	end
+end
+
+local function buildCollection(page)
+	local scroll = make("ScrollingFrame", page, {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 8,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.fromOffset(0, 0),
+	})
+	make("UIGridLayout", scroll, {
+		CellSize = UDim2.fromOffset(120, 128),
+		CellPadding = UDim2.fromOffset(6, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	})
+
+	local cards = {}
+	local order = 0
+	for _, biome in Biomes.Order do
+		for index, kind in SlimeKinds[biome] or {} do
+			order += 1
+			local card = box("Frame", scroll, UDim2.new(), UDim2.new(), rgb(108, 108, 114), { LayoutOrder = order })
+			local view = viewport(card, { Position = UDim2.fromOffset(8, 4), Size = UDim2.fromOffset(104, 94) }, Vector3.new(0, 5, -14), Vector3.new(0, 2.3, 0))
+			local title = label(card, "???", UDim2.new(0.5, 0, 1, -16), UDim2.fromOffset(112, 22))
+			local ok, part, center = pcall(SlimeModel.pet, kind, "^ ^")
+			if ok then
+				part.CFrame = CFrame.new(center)
+				part.Parent = view
+			end
+			cards[biome .. "|" .. index] = { card = card, view = view, title = title, kind = kind }
+		end
+	end
+
+	local function refresh()
+		local known = {}
+		for _, entry in string.split(player:GetAttribute("PetInventory") or "", ";") do
+			local data = string.split(entry, "|")
+			if #data == 4 then
+				known[data[1] .. "|" .. data[2]] = true
+			end
+		end
+		for key, item in cards do
+			local found = known[key]
+			item.title.Text = if found then item.kind.name else "???"
+			item.card.BackgroundColor3 = if found then item.kind.color:Lerp(rgb(30, 24, 40), 0.45) else rgb(108, 108, 114)
+			item.view.ImageColor3 = if found then WHITE else rgb(62, 62, 66)
+		end
+	end
+	player:GetAttributeChangedSignal("PetInventory"):Connect(refresh)
+	refresh()
+end
+
+local function setupShop()
+	local slot = playerGui:WaitForChild("Menus"):FindFirstChild("PetsSlot", true)
+	while not slot do
+		task.wait(0.2)
+		slot = playerGui.Menus:FindFirstChild("PetsSlot", true)
+	end
+
+	local open = make("TextButton", slot, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
+	label(open, "Pets", UDim2.fromScale(0.5, 0.12), UDim2.fromOffset(130, 32))
+	local preview = viewport(open, {
+		Position = UDim2.fromOffset(10, 55),
+		Size = UDim2.fromOffset(130, 110),
+	}, Vector3.new(0, 5, -12), Vector3.new(0, 2.1, 0))
+	label(open, "Open", UDim2.fromScale(0.5, 0.88), UDim2.fromOffset(130, 26), rgb(255, 220, 80))
+
+	slot.Parent.ClipsDescendants = true
+	local panel = make("TextButton", slot.Parent, {
+		Size = UDim2.fromScale(1, 1),
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		Visible = false,
+		ZIndex = 5,
+	})
+	make("UICorner", panel, { CornerRadius = UDim.new(0, 12) })
+	local function shade()
+		panel.BackgroundColor3 = slot.ImageColor3:Lerp(Color3.new(0, 0, 0), 0.3)
+	end
+	slot:GetPropertyChangedSignal("ImageColor3"):Connect(shade)
+	shade()
+
+	local holder = make("Frame", panel, {
+		Position = UDim2.fromOffset(6, 44),
+		Size = UDim2.new(1, -12, 1, -48),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+	})
+
+	local function slide(instance, goal, direction)
+		local tween = TweenService:Create(instance, TweenInfo.new(0.35, Enum.EasingStyle.Quint, direction or Enum.EasingDirection.Out), { Position = goal })
+		tween:Play()
+		return tween
+	end
+
+	local pages = {}
+	local order = { Jars = 1, Collection = 2 }
+	local current = "Jars"
+	local function show(name)
+		if name == current then
+			return
+		end
+		current = name
+		for key, page in pages do
+			slide(page, UDim2.fromScale(order[key] - order[name], 0))
+		end
+	end
+	for column, name in { "Jars", "Collection" } do
+		local tab = plain("TextButton", panel, UDim2.fromOffset(column * 130 - 122, 6), UDim2.fromOffset(122, 32), rgb(84, 70, 110), name)
+		tab.Activated:Connect(function()
+			show(name)
+		end)
+		pages[name] = make("Frame", holder, {
+			Position = UDim2.fromScale(column - 1, 0),
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+		})
+	end
+	local back = plain("TextButton", panel, UDim2.new(1, -90, 0, 6), UDim2.fromOffset(82, 32), rgb(200, 84, 92), "Back")
+	back.Activated:Connect(function()
+		slide(panel, UDim2.fromScale(1, 0), Enum.EasingDirection.In).Completed:Once(function(state)
+			if state == Enum.PlaybackState.Completed then
+				panel.Visible = false
+			end
+		end)
+	end)
+	open.Activated:Connect(function()
+		show("Jars")
+		if not panel.Visible then
+			panel.Position = UDim2.fromScale(1, 0)
+			panel.Visible = true
+		end
+		slide(panel, UDim2.fromScale(0, 0))
+	end)
+
+	pcall(jar, preview, PetConfig.Rarities[3].color, PetConfig.Jars[1].lid)
+	buildJars(pages.Jars)
+	buildCollection(pages.Collection)
+end
+
+task.spawn(setupShop)
+task.spawn(setupInventory)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">7938fe53969b7b67cb1b207000000001</UniqueId>
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterCharacterScripts" referent="39">
+    <Item class="StarterCharacterScripts" referent="41">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3111,7 +3891,7 @@ end)
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPack" referent="40">
+  <Item class="StarterPack" referent="42">
     <Properties>
       <string name="Name">StarterPack</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3125,7 +3905,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000036d</UniqueId>
     </Properties>
   </Item>
-  <Item class="StarterGui" referent="41">
+  <Item class="StarterGui" referent="43">
     <Properties>
       <string name="Name">StarterGui</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3148,7 +3928,7 @@ end)
       <token name="VirtualCursorMode">0</token>
     </Properties>
   </Item>
-  <Item class="LocalizationService" referent="42">
+  <Item class="LocalizationService" referent="44">
     <Properties>
       <string name="Name">LocalizationService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3162,7 +3942,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000370</UniqueId>
     </Properties>
   </Item>
-  <Item class="TeleportService" referent="43">
+  <Item class="TeleportService" referent="45">
     <Properties>
       <string name="Name">Teleport Service</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3176,7 +3956,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000374</UniqueId>
     </Properties>
   </Item>
-  <Item class="CollectionService" referent="44">
+  <Item class="CollectionService" referent="46">
     <Properties>
       <string name="Name">CollectionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3190,7 +3970,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000346</UniqueId>
     </Properties>
   </Item>
-  <Item class="PhysicsService" referent="45">
+  <Item class="PhysicsService" referent="47">
     <Properties>
       <string name="Name">PhysicsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3204,7 +3984,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000376</UniqueId>
     </Properties>
   </Item>
-  <Item class="InsertService" referent="46">
+  <Item class="InsertService" referent="48">
     <Properties>
       <string name="Name">InsertService</string>
       <bool name="AllowInsertFreeModels">false</bool>
@@ -3218,7 +3998,7 @@ end)
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000379</UniqueId>
     </Properties>
-    <Item class="StringValue" referent="47">
+    <Item class="StringValue" referent="49">
       <Properties>
         <string name="Name">InsertionHash</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3234,7 +4014,7 @@ end)
       </Properties>
     </Item>
   </Item>
-  <Item class="GamePassService" referent="48">
+  <Item class="GamePassService" referent="50">
     <Properties>
       <string name="Name">GamePassService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3248,7 +4028,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037a</UniqueId>
     </Properties>
   </Item>
-  <Item class="Debris" referent="49">
+  <Item class="Debris" referent="51">
     <Properties>
       <string name="Name">Debris</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3263,7 +4043,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037b</UniqueId>
     </Properties>
   </Item>
-  <Item class="CookiesService" referent="50">
+  <Item class="CookiesService" referent="52">
     <Properties>
       <string name="Name">CookiesService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3277,7 +4057,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037c</UniqueId>
     </Properties>
   </Item>
-  <Item class="Selection" referent="51">
+  <Item class="Selection" referent="53">
     <Properties>
       <string name="Name">Selection</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3291,7 +4071,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037d</UniqueId>
     </Properties>
   </Item>
-  <Item class="VRService" referent="52">
+  <Item class="VRService" referent="54">
     <Properties>
       <string name="Name">VRService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3310,7 +4090,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000381</UniqueId>
     </Properties>
   </Item>
-  <Item class="ContextActionService" referent="53">
+  <Item class="ContextActionService" referent="55">
     <Properties>
       <string name="Name">ContextActionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3324,7 +4104,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000382</UniqueId>
     </Properties>
   </Item>
-  <Item class="ScriptService" referent="54">
+  <Item class="ScriptService" referent="56">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3338,7 +4118,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000383</UniqueId>
     </Properties>
   </Item>
-  <Item class="AssetService" referent="55">
+  <Item class="AssetService" referent="57">
     <Properties>
       <string name="Name">AssetService</string>
       <bool name="AllowInsertFreeAssets">true</bool>
@@ -3353,7 +4133,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000384</UniqueId>
     </Properties>
   </Item>
-  <Item class="TouchInputService" referent="56">
+  <Item class="TouchInputService" referent="58">
     <Properties>
       <string name="Name">TouchInputService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3367,7 +4147,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000386</UniqueId>
     </Properties>
   </Item>
-  <Item class="AvatarSettings" referent="57">
+  <Item class="AvatarSettings" referent="59">
     <Properties>
       <string name="Name">AvatarSettings</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3381,7 +4161,7 @@ end)
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000038c</UniqueId>
     </Properties>
-    <Item class="AvatarRules" referent="58">
+    <Item class="AvatarRules" referent="60">
       <Properties>
         <string name="Name">DefaultAvatarRules</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3395,7 +4175,7 @@ end)
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee3</UniqueId>
       </Properties>
-      <Item class="AvatarBodyRules" referent="59">
+      <Item class="AvatarBodyRules" referent="61">
         <Properties>
           <string name="Name">AvatarBodyRules</string>
           <token name="AppearanceMode">0</token>
@@ -3454,7 +4234,7 @@ end)
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee4</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarCollisionRules" referent="60">
+      <Item class="AvatarCollisionRules" referent="62">
         <Properties>
           <string name="Name">AvatarCollisionRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3482,7 +4262,7 @@ end)
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee5</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAbilityRules" referent="61">
+      <Item class="AvatarAbilityRules" referent="63">
         <Properties>
           <string name="Name">AvatarAbilityRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3510,7 +4290,7 @@ end)
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee6</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAnimationRules" referent="62">
+      <Item class="AvatarAnimationRules" referent="64">
         <Properties>
           <string name="Name">AvatarAnimationRules</string>
           <token name="AnimationClipsMode">0</token>
@@ -3563,7 +4343,7 @@ end)
           <int64 name="WaveEmoteOverride">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarAccessoryRules" referent="63">
+      <Item class="AvatarAccessoryRules" referent="65">
         <Properties>
           <string name="Name">AvatarAccessoryRules</string>
           <token name="AccessoryMode">0</token>
@@ -3613,7 +4393,7 @@ end)
           <int64 name="WaistAccessoryOverrideStorage">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarClothingRules" referent="64">
+      <Item class="AvatarClothingRules" referent="66">
         <Properties>
           <string name="Name">AvatarClothingRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3672,7 +4452,7 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="LodDataService" referent="65">
+  <Item class="LodDataService" referent="67">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3686,7 +4466,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003be</UniqueId>
     </Properties>
   </Item>
-  <Item class="Packages" referent="66">
+  <Item class="Packages" referent="68">
     <Properties>
       <string name="Name">Packages</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3704,7 +4484,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000390</UniqueId>
     </Properties>
   </Item>
-  <Item class="GuidRegistryService" referent="67">
+  <Item class="GuidRegistryService" referent="69">
     <Properties>
       <string name="Name">GuidRegistryService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3718,7 +4498,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000391</UniqueId>
     </Properties>
   </Item>
-  <Item class="ConfigureServerService" referent="68">
+  <Item class="ConfigureServerService" referent="70">
     <Properties>
       <string name="Name">ConfigureServerService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3732,7 +4512,7 @@ end)
       <UniqueId name="UniqueId">5c146097571060f00a7981d000000398</UniqueId>
     </Properties>
   </Item>
-  <Item class="DataStoreService" referent="69">
+  <Item class="DataStoreService" referent="71">
     <Properties>
       <string name="Name">DataStoreService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3748,7 +4528,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bc</UniqueId>
     </Properties>
   </Item>
-  <Item class="HttpService" referent="70">
+  <Item class="HttpService" referent="72">
     <Properties>
       <string name="Name">HttpService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3763,7 +4543,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003b0</UniqueId>
     </Properties>
   </Item>
-  <Item class="Lighting" referent="71">
+  <Item class="Lighting" referent="73">
     <Properties>
       <string name="Name">Lighting</string>
       <Color3 name="Ambient">
@@ -3818,7 +4598,7 @@ end)
       <string name="TimeOfDay">14:00:00</string>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bd</UniqueId>
     </Properties>
-    <Item class="Sky" referent="72">
+    <Item class="Sky" referent="74">
       <Properties>
         <string name="Name">Sky</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3865,7 +4645,7 @@ end)
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003cf</UniqueId>
       </Properties>
     </Item>
-    <Item class="SunRaysEffect" referent="73">
+    <Item class="SunRaysEffect" referent="75">
       <Properties>
         <string name="Name">SunRays</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3882,7 +4662,7 @@ end)
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d0</UniqueId>
       </Properties>
     </Item>
-    <Item class="Atmosphere" referent="74">
+    <Item class="Atmosphere" referent="76">
       <Properties>
         <string name="Name">Atmosphere</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3911,7 +4691,7 @@ end)
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d1</UniqueId>
       </Properties>
     </Item>
-    <Item class="BloomEffect" referent="75">
+    <Item class="BloomEffect" referent="77">
       <Properties>
         <string name="Name">Bloom</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3929,7 +4709,7 @@ end)
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d2</UniqueId>
       </Properties>
     </Item>
-    <Item class="DepthOfFieldEffect" referent="76">
+    <Item class="DepthOfFieldEffect" referent="78">
       <Properties>
         <string name="Name">DepthOfField</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3949,7 +4729,7 @@ end)
       </Properties>
     </Item>
   </Item>
-  <Item class="ProximityPromptService" referent="77">
+  <Item class="ProximityPromptService" referent="79">
     <Properties>
       <string name="Name">ProximityPromptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3966,7 +4746,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bf</UniqueId>
     </Properties>
   </Item>
-  <Item class="ReplicatedStorage" referent="78">
+  <Item class="ReplicatedStorage" referent="80">
     <Properties>
       <string name="Name">ReplicatedStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3979,7 +4759,7 @@ end)
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039a</UniqueId>
     </Properties>
-    <Item class="ModuleScript" referent="79">
+    <Item class="ModuleScript" referent="81">
       <Properties>
         <string name="Name">GameAudio</string>
         <BinaryString name="AttributesSerialize">AgAAABAAAABHYW1lQXVkaW9WZXJzaW9uBgAAAAAAABhADAAAAFNraWxsTGlicmFyeQIUAAAAZ2FtZS1hdWRpby9HYW1lQXVkaW8=</BinaryString>
@@ -4703,7 +5483,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef4</UniqueId>
       </Properties>
-      <Item class="Folder" referent="80">
+      <Item class="Folder" referent="82">
         <Properties>
           <string name="Name">Sounds</string>
           <BinaryString name="AttributesSerialize">AQAAAAwAAABTa2lsbExpYnJhcnkCFAAAAGdhbWUtYXVkaW8vR2FtZUF1ZGlv</BinaryString>
@@ -4727,7 +5507,7 @@ return GameAudio
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="81">
+    <Item class="Folder" referent="83">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4749,7 +5529,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">00000000000000000000000000000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="82">
+      <Item class="ModuleScript" referent="84">
         <Properties>
           <string name="Name">MapConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4783,7 +5563,7 @@ return GameAudio
           <UniqueId name="UniqueId">00142f146047d8e5cb1aebae00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="83">
+      <Item class="ModuleScript" referent="85">
         <Properties>
           <string name="Name">MapGenerator</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4861,7 +5641,9 @@ local function shuffled(seed, cycle)
 	return list
 end
 
-local function cycleList(seed, cycle)
+local cycles = {}
+
+local function buildCycle(seed, cycle)
 	local list = shuffled(seed, cycle)
 	if cycle == 0 then
 		local first = table.find(list, Config.FirstBiome)
@@ -4873,6 +5655,16 @@ local function cycleList(seed, cycle)
 		if list[1] == previous[#previous] then
 			list[1], list[2] = list[2], list[1]
 		end
+	end
+	return list
+end
+
+local function cycleList(seed, cycle)
+	local key = seed .. "/" .. cycle
+	local list = cycles[key]
+	if not list then
+		list = buildCycle(seed, cycle)
+		cycles[key] = list
 	end
 	return list
 end
@@ -5432,7 +6224,7 @@ return MapGenerator
           <UniqueId name="UniqueId">5503e4f991b29adbcb1aebae00000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="84">
+      <Item class="ModuleScript" referent="86">
         <Properties>
           <string name="Name">Biomes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5701,7 +6493,7 @@ return {
           <UniqueId name="UniqueId">286265bb83654189cb1aec6500000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="85">
+      <Item class="ModuleScript" referent="87">
         <Properties>
           <string name="Name">BiomeLighting</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5841,7 +6633,7 @@ return {
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="86">
+    <Item class="Folder" referent="88">
       <Properties>
         <string name="Name">Slimes</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5863,7 +6655,7 @@ return {
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">03aa9f0ec8618fe7cb1b136600000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="87">
+      <Item class="ModuleScript" referent="89">
         <Properties>
           <string name="Name">SlimeKinds</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5926,7 +6718,7 @@ return {
           <UniqueId name="UniqueId">5ae7061df21fe645cb1b136600000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="88">
+      <Item class="ModuleScript" referent="90">
         <Properties>
           <string name="Name">SlimeMotion</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5960,8 +6752,371 @@ return SlimeMotion
           <UniqueId name="UniqueId">127739c49f5907b4cb1b136600000004</UniqueId>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="91">
+        <Properties>
+          <string name="Name">PetConfig</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local rgb = Color3.fromRGB
+
+local PetConfig = {
+	Jars = {
+		{ name = "Clay Jar", price = 25, odds = { 70, 22, 6, 1.6, 0.4 }, lid = rgb(190, 122, 72) },
+		{ name = "Silver Jar", price = 75, odds = { 40, 38, 16, 5, 1 }, lid = rgb(196, 208, 224) },
+		{ name = "Royal Jar", price = 200, odds = { 10, 30, 40, 16, 4 }, lid = rgb(150, 92, 220) },
+		{ name = "Golden Jar", price = 500, odds = { 0, 10, 40, 35, 15 }, lid = rgb(255, 196, 44) },
+	},
+	Faces = { "> <", "^ ^", ":3" },
+	Rarities = {
+		{ name = "Common", color = rgb(198, 204, 214) },
+		{ name = "Uncommon", color = rgb(92, 214, 96) },
+		{ name = "Rare", color = rgb(70, 156, 255) },
+		{ name = "Epic", color = rgb(178, 98, 250) },
+		{ name = "Legendary", color = rgb(255, 196, 44) },
+	},
+}
+
+function PetConfig.rarity(odds, roll)
+	local total = 0
+	local last = 1
+	for index, chance in odds do
+		if chance > 0 then
+			total += chance
+			last = index
+			if roll <= total then
+				return index
+			end
+		end
+	end
+	return last
+end
+
+return PetConfig
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">4b0e5b49d567e9dbcb1b207000000002</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="92">
+        <Properties>
+          <string name="Name">SlimeModel</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local AssetService = game:GetService("AssetService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
+
+local rgb = Color3.fromRGB
+local UP = Vector3.new(0, 1, 0)
+local DARK = rgb(28, 30, 44)
+local WHITE = rgb(255, 255, 255)
+local BLACK = rgb(0, 0, 0)
+
+local function addBody(list, rng, color)
+	local sides = 10
+	local rings = { { 2.3, 0 }, { 2.75, 0.7 }, { 2.45, 1.9 }, { 1.65, 2.9 }, { 0.75, 3.4 } }
+	local shades = { color:Lerp(BLACK, 0.2), color:Lerp(BLACK, 0.06), color, color:Lerp(WHITE, 0.14), color:Lerp(WHITE, 0.3) }
+	local points = {}
+	for r, ring in rings do
+		points[r] = {}
+		for k = 0, sides - 1 do
+			local angle = (k + 0.5) / sides * math.pi * 2 - math.pi / 2 - math.pi / sides * 2
+			local radius = ring[1] * (1 + rng:NextNumber(-0.025, 0.025))
+			points[r][k] = Vector3.new(math.cos(angle) * radius, ring[2], math.sin(angle) * radius)
+		end
+	end
+
+	local center = Vector3.new(0, 1.5, 0)
+	local function face(a, b, c, shade)
+		if (b - a):Cross(c - a):Dot((a + b + c) / 3 - center) < 0 then
+			b, c = c, b
+		end
+		table.insert(list, { a, b, c, shade })
+	end
+
+	local top = Vector3.new(0, 3.55, 0)
+	for k = 0, sides - 1 do
+		local n = (k + 1) % sides
+		for r = 1, #rings - 1 do
+			face(points[r][k], points[r][n], points[r + 1][n], shades[r])
+			face(points[r][k], points[r + 1][n], points[r + 1][k], shades[r])
+		end
+		face(points[#rings][k], points[#rings][n], top, shades[#rings])
+		face(points[1][n], points[1][k], Vector3.zero, shades[1])
+	end
+end
+
+local function addFace(list, rng)
+	for _, side in { -1, 1 } do
+		MapGenerator.blob(list, rng, Vector3.new(side * 0.85, 1.9, -2.2), 0.45, DARK, 0)
+		MapGenerator.blob(list, rng, Vector3.new(side * 0.85 + 0.12, 2.08, -2.63), 0.14, WHITE, 0)
+	end
+	MapGenerator.blob(list, rng, Vector3.new(0, 1.2, -2.42), 0.24, DARK, 0)
+end
+
+local accessories = {}
+
+function accessories.Sprout(list, rng, color)
+	local top = Vector3.new(0, 4.4, 0)
+	MapGenerator.prism(list, Vector3.new(0, 3.4, 0), top, 0.2, 0.14, 5, color, 0)
+	for _, side in { -1, 1 } do
+		local middle = top + Vector3.new(side * 0.7, 0.4, 0)
+		MapGenerator.prism(list, top, middle, 0.1, 0.5, 4, color, 0)
+		MapGenerator.prism(list, middle, middle + Vector3.new(side * 0.7, 0.2, 0), 0.5, 0, 4, color, 0)
+	end
+end
+
+function accessories.Starfish(list, rng, color)
+	local center = Vector3.new(0.7, 3.4, -0.2)
+	for k = 0, 4 do
+		local angle = k / 5 * math.pi * 2
+		local out = Vector3.new(math.cos(angle) * 1.3, -0.15, math.sin(angle) * 1.3)
+		MapGenerator.prism(list, center, center + out, 0.45, 0, 4, color, 0)
+	end
+	MapGenerator.blob(list, rng, center + UP * 0.1, 0.45, color:Lerp(WHITE, 0.25), 0.1)
+end
+
+function accessories.Mushroom(list, rng, color)
+	MapGenerator.prism(list, Vector3.new(0, 3.2, 0), Vector3.new(0, 4, 0), 0.6, 0.45, 6, rgb(244, 232, 208), 0)
+	MapGenerator.prism(list, Vector3.new(0, 3.8, 0), Vector3.new(0, 5.2, 0), 1.9, 0.3, 7, color, 0.3)
+end
+
+function accessories.Crystal(list, rng, color)
+	for _, data in { { 0, 0, 2.1, 0.5 }, { -0.8, 0.2, 1.4, 0.36 }, { 0.7, 0.5, 1.2, 0.32 } } do
+		local base = Vector3.new(data[1], 3, data[2])
+		local tilt = Vector3.new(data[1] * 0.45, 1, data[2] * 0.3).Unit
+		local middle = base + tilt * data[3] * 0.7
+		MapGenerator.prism(list, base, middle, data[4] * 0.8, data[4], 5, color, 0)
+		MapGenerator.prism(list, middle, base + tilt * data[3], data[4], 0, 5, color, 0)
+	end
+end
+
+function accessories.Leaf(list, rng, color)
+	local stem = Vector3.new(0, 4.1, 0)
+	local middle = Vector3.new(1, 4.5, 0)
+	MapGenerator.prism(list, Vector3.new(0, 3.4, 0), stem, 0.18, 0.12, 4, rgb(140, 90, 52), 0)
+	MapGenerator.prism(list, stem, middle, 0.1, 0.8, 4, color, 0.8)
+	MapGenerator.prism(list, middle, Vector3.new(2.2, 4.3, 0), 0.8, 0, 4, color, 0.8)
+end
+
+function accessories.Snowcap(list, rng, color)
+	MapGenerator.prism(list, Vector3.new(0, 2.85, 0), Vector3.new(0, 3.9, 0), 1.9, 0.55, 8, color, 0.2)
+	MapGenerator.blob(list, rng, Vector3.new(0, 4.15, 0), 0.6, color, 0.15)
+end
+
+function accessories.Cactus(list, rng, color)
+	for k = 0, 6 do
+		local angle = k / 7 * math.pi * 2 + 0.3
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local base = out * 1.8 + UP * 2.5
+		MapGenerator.prism(list, base, base + out * 0.9 + UP * 0.6, 0.25, 0, 4, color, 0)
+	end
+	MapGenerator.prism(list, Vector3.new(0, 3.4, 0), Vector3.new(0, 4, 0), 0.35, 0.9, 6, rgb(255, 108, 140), 0)
+	MapGenerator.blob(list, rng, Vector3.new(0, 4.1, 0), 0.35, rgb(255, 214, 60), 0.1)
+end
+
+function accessories.Bubbles(list, rng, color)
+	MapGenerator.blob(list, rng, Vector3.new(-0.6, 3.5, 0.3), 0.75, color, 0.1)
+	MapGenerator.blob(list, rng, Vector3.new(0.9, 3.1, -0.2), 0.5, color, 0.1)
+	MapGenerator.blob(list, rng, Vector3.new(0.2, 4.4, 0), 0.32, color:Lerp(WHITE, 0.3), 0.1)
+	MapGenerator.blob(list, rng, Vector3.new(-2.2, 1.6, 0.8), 0.5, color, 0.1)
+end
+
+function accessories.Blossom(list, rng, color)
+	local center = Vector3.new(0.5, 3.6, -0.3)
+	for k = 0, 4 do
+		local angle = k / 5 * math.pi * 2
+		local out = Vector3.new(math.cos(angle), 0.15, math.sin(angle))
+		MapGenerator.prism(list, center, center + out * 0.8, 0.2, 0.6, 5, color, 0)
+		MapGenerator.prism(list, center + out * 0.8, center + out * 1.35, 0.6, 0, 5, color, 0)
+	end
+	MapGenerator.blob(list, rng, center + UP * 0.25, 0.38, rgb(255, 214, 60), 0.1)
+end
+
+function accessories.Flame(list, rng, color)
+	for _, data in { { 0, 2.3, 0.75 }, { -0.8, 1.4, 0.5 }, { 0.8, 1.6, 0.5 } } do
+		local base = Vector3.new(data[1], 3.2, 0.2)
+		local middle = base + Vector3.new(data[1] * 0.3, data[2] * 0.5, 0)
+		MapGenerator.prism(list, base, middle, data[3] * 0.6, data[3], 6, color, 0)
+		MapGenerator.prism(list, middle, base + Vector3.new(data[1] * 0.4, data[2], 0.3), data[3], 0, 6, color:Lerp(rgb(255, 232, 90), 0.5), 0)
+	end
+end
+
+function accessories.Sprinkles(list, rng, color)
+	local palette = { color, rgb(110, 190, 255), rgb(255, 206, 70), rgb(130, 222, 120) }
+	for k = 0, 8 do
+		local angle = k / 9 * math.pi * 2
+		local radius = if k % 2 == 0 then 1.2 else 0.65
+		local base = Vector3.new(math.cos(angle) * radius, 3.55 - radius * 0.35, math.sin(angle) * radius)
+		local lean = Vector3.new(rng:NextNumber(-0.5, 0.5), 0.2, rng:NextNumber(-0.5, 0.5))
+		MapGenerator.prism(list, base, base + lean, 0.16, 0.16, 4, palette[k % #palette + 1], 0)
+	end
+end
+
+local function meshTemplate(triangles, colored)
+	local low = Vector3.one * math.huge
+	local high = -low
+	for _, tri in triangles do
+		low = low:Min(tri[1]):Min(tri[2]):Min(tri[3])
+		high = high:Max(tri[1]):Max(tri[2]):Max(tri[3])
+	end
+	local center = (low + high) / 2
+
+	local mesh = AssetService:CreateEditableMesh()
+	assert(mesh, "EditableMesh memory budget exceeded")
+
+	local colorIds = {}
+	for _, tri in triangles do
+		local a, b, c = tri[1] - center, tri[2] - center, tri[3] - center
+		local cross = (b - a):Cross(c - a)
+		if cross.Magnitude < 0.0001 then
+			continue
+		end
+		local face = mesh:AddTriangle(mesh:AddVertex(a), mesh:AddVertex(b), mesh:AddVertex(c))
+		local normalId = mesh:AddNormal(cross.Unit)
+		mesh:SetFaceNormals(face, { normalId, normalId, normalId })
+		if colored then
+			local colorId = colorIds[tri[4]]
+			if not colorId then
+				colorId = mesh:AddColor(tri[4], 1)
+				colorIds[tri[4]] = colorId
+			end
+			mesh:SetFaceColors(face, { colorId, colorId, colorId })
+		end
+	end
+
+	local content = Content.fromObject(mesh)
+	pcall(function()
+		local result, stored = AssetService:CreateDataModelContentAsync(content)
+		if result == Enum.CreateContentResult.Success then
+			content = stored
+			mesh:Destroy()
+		end
+	end)
+
+	local part = AssetService:CreateMeshPartAsync(content, {
+		CollisionFidelity = Enum.CollisionFidelity.Box,
+	})
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = WHITE
+	return part, center
+end
+
+local function surface(y)
+	local rings = { { 2.3, 0 }, { 2.75, 0.7 }, { 2.45, 1.9 }, { 1.65, 2.9 } }
+	for i = 1, #rings - 1 do
+		local a, b = rings[i], rings[i + 1]
+		if y <= b[2] then
+			return a[1] + (b[1] - a[1]) * (y - a[2]) / (b[2] - a[2])
+		end
+	end
+	return rings[#rings][1]
+end
+
+local function line(list, points)
+	for i = 1, #points - 1 do
+		local a, b = points[i], points[i + 1]
+		MapGenerator.prism(list, Vector3.new(a[1], a[2], -surface(a[2]) - 0.1), Vector3.new(b[1], b[2], -surface(b[2]) - 0.1), 0.13, 0.13, 5, DARK, 0)
+	end
+end
+
+local faces = {}
+
+faces["> <"] = function(list)
+	for _, side in { -1, 1 } do
+		local x = side * 0.85
+		line(list, { { x + side * 0.3, 2.25 }, { x - side * 0.3, 1.95 }, { x + side * 0.3, 1.65 } })
+	end
+	line(list, { { -0.25, 1.2 }, { 0.25, 1.2 } })
+end
+
+faces["^ ^"] = function(list)
+	for _, x in { -0.85, 0.85 } do
+		line(list, { { x - 0.35, 1.75 }, { x, 2.15 }, { x + 0.35, 1.75 } })
+	end
+	line(list, { { -0.25, 1.3 }, { 0, 1.1 }, { 0.25, 1.3 } })
+end
+
+faces[":3"] = function(list, rng)
+	for _, x in { -0.85, 0.85 } do
+		MapGenerator.blob(list, rng, Vector3.new(x, 1.95, -surface(1.95) + 0.05), 0.35, DARK, 0)
+	end
+	line(list, { { 0.45, 1.4 }, { 0.22, 1.1 }, { 0, 1.35 }, { -0.22, 1.1 }, { -0.45, 1.4 } })
+end
+
+local function brighten(color)
+	local hue, saturation, value = color:ToHSV()
+	return Color3.fromHSV(hue, saturation * 0.85, math.min(value * 1.25 + 0.1, 1))
+end
+
+local SlimeModel = {
+	addBody = addBody,
+	addFace = addFace,
+	accessories = accessories,
+	meshTemplate = meshTemplate,
+}
+
+local pets = {}
+
+function SlimeModel.pet(kind, face, ghost)
+	local key = kind.name .. face .. (if ghost then "ghost" else "")
+	local cached = pets[key]
+	if not cached then
+		local rng = Random.new(7)
+		local triangles = {}
+		addBody(triangles, rng, brighten(kind.color))
+		faces[face](triangles, rng)
+		accessories[kind.accessory](triangles, rng, brighten(kind.accent))
+		if ghost then
+			for _, triangle in triangles do
+				local color = triangle[4]
+				if color ~= DARK then
+					local light = 0.45 + 0.4 * (color.R * 0.3 + color.G * 0.59 + color.B * 0.11)
+					triangle[4] = Color3.new(light, light, light)
+				end
+			end
+		end
+		local part, center = meshTemplate(triangles, true)
+		cached = { part = part, center = center }
+		pets[key] = cached
+	end
+	return cached.part:Clone(), cached.center
+end
+
+return SlimeModel
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">79b8baa628af9bc9cb1b207000000003</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="Folder" referent="89">
+    <Item class="Folder" referent="93">
       <Properties>
         <string name="Name">UI</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5981,9 +7136,9 @@ return SlimeMotion
         </BinaryString>
         <int64 name="SourceAssetId">-1</int64>
         <BinaryString name="Tags"></BinaryString>
-        <UniqueId name="UniqueId">26f03ee457192e02cb1b1aac00000000</UniqueId>
+        <UniqueId name="UniqueId">05eef5a16d980e79cb1b1b7900000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="90">
+      <Item class="ModuleScript" referent="94">
         <Properties>
           <string name="Name">PolyArt</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6064,7 +7219,7 @@ local function octagon(left, top, right, bottom, cut)
 	}
 end
 
-local function facets(canvas, clip, color, cell, seed)
+local function facets(canvas, clip, color, cell, seed, pause)
 	local rng = Random.new(seed)
 	local columns = math.ceil(canvas.width / cell)
 	local rows = math.ceil(canvas.height / cell)
@@ -6094,6 +7249,9 @@ local function facets(canvas, clip, color, cell, seed)
 			local a, b, c, d = grid[row][column], grid[row][column + 1], grid[row + 1][column + 1], grid[row + 1][column]
 			PolyArt.fill(canvas, { a, b, c }, shade(row), clip)
 			PolyArt.fill(canvas, { a, c, d }, shade(row), clip)
+			if pause then
+				pause()
+			end
 		end
 	end
 end
@@ -6108,7 +7266,7 @@ function PolyArt.panel(width, height, color, cut, seed, border)
 	return canvas
 end
 
-function PolyArt.ribbon(width, height, color, seed)
+function PolyArt.ribbon(width, height, color, seed, pause)
 	local canvas = PolyArt.canvas(width, height)
 	local notch = height * 0.4
 	local function shape(inset)
@@ -6120,7 +7278,7 @@ function PolyArt.ribbon(width, height, color, seed)
 	PolyArt.fill(canvas, shape(0), PolyArt.Ink)
 	local inner = shape(5)
 	PolyArt.fill(canvas, inner, color)
-	facets(canvas, inner, color, height * 0.55, seed)
+	facets(canvas, inner, color, height * 0.55, seed, pause)
 	return canvas
 end
 
@@ -6157,6 +7315,12 @@ end
 local TRUNK = rgb(150, 98, 58)
 
 local icons = {}
+
+function icons.Coin(add)
+	gem(add, 50, 50, 46, 10, rgb(232, 160, 32))
+	gem(add, 50, 50, 35, 10, rgb(255, 206, 62), 0.3)
+	gem(add, 50, 50, 16, 4, rgb(255, 236, 140))
+end
 
 function icons.Bag(add)
 	add(stroke(34, 34, 40, 14, 9), rgb(120, 76, 50))
@@ -6304,7 +7468,7 @@ function icons.CandyLand(add)
 	gem(add, 50, 38, 13, 10, rgb(112, 190, 255), 0.6)
 end
 
-function PolyArt.icon(name, size)
+function PolyArt.icon(name, size, pause)
 	local canvas = PolyArt.canvas(size, size)
 	local scale = size * 0.92 / 100
 	local edge = math.max(size / 36, 1.5)
@@ -6326,10 +7490,16 @@ function PolyArt.icon(name, size)
 		for k = 0, 7 do
 			local angle = k / 8 * math.pi * 2
 			PolyArt.fill(canvas, place(shape[1], math.cos(angle) * edge, math.sin(angle) * edge), PolyArt.Ink)
+			if pause then
+				pause()
+			end
 		end
 	end
 	for _, shape in shapes do
 		PolyArt.fill(canvas, place(shape[1], 0, 0), shape[2])
+		if pause then
+			pause()
+		end
 	end
 	return canvas
 end
@@ -6356,12 +7526,51 @@ return PolyArt
 ]]></string>
           <int64 name="SourceAssetId">-1</int64>
           <BinaryString name="Tags"></BinaryString>
-          <UniqueId name="UniqueId">1b43801ab12184d3cb1b1aac00000003</UniqueId>
+          <UniqueId name="UniqueId">433ef592880308dacb1b1b7900000003</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="95">
+        <Properties>
+          <string name="Name">BiomePalette</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local rgb = Color3.fromRGB
+
+local styles = {
+	Meadow = { "Meadow", rgb(96, 192, 66), rgb(224, 255, 180) },
+	Beach = { "Sunny Beach", rgb(46, 184, 206), rgb(255, 236, 170) },
+	Forest = { "Deep Forest", rgb(42, 128, 84), rgb(196, 246, 190) },
+	Peaks = { "High Peaks", rgb(80, 138, 168), rgb(214, 250, 255) },
+	Autumn = { "Autumn Woods", rgb(214, 108, 46), rgb(255, 228, 150) },
+	Snowfield = { "Snowfield", rgb(112, 164, 224), rgb(236, 248, 255) },
+	Desert = { "Dry Desert", rgb(214, 148, 70), rgb(255, 238, 184) },
+	Swamp = { "Murky Swamp", rgb(100, 118, 66), rgb(214, 236, 140) },
+	CherryBlossom = { "Cherry Blossom", rgb(232, 118, 164), rgb(255, 230, 240) },
+	Volcano = { "Volcano", rgb(104, 62, 70), rgb(255, 172, 72) },
+	CrystalCaves = { "Crystal Caves", rgb(86, 72, 156), rgb(160, 244, 248) },
+	MushroomGrove = { "Mushroom Grove", rgb(128, 92, 172), rgb(255, 204, 226) },
+	CandyLand = { "Candy Land", rgb(255, 130, 180), rgb(255, 248, 196) },
+}
+
+return styles
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">38e544bc360ab96acb1b1d6900000000</UniqueId>
         </Properties>
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="91">
+  <Item class="ServerScriptService" referent="96">
     <Properties>
       <string name="Name">ServerScriptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6375,7 +7584,7 @@ return PolyArt
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039b</UniqueId>
     </Properties>
-    <Item class="Folder" referent="92">
+    <Item class="Folder" referent="97">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6397,7 +7606,7 @@ return PolyArt
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">1c5aece9093a687dcb1aebae00000000</UniqueId>
       </Properties>
-      <Item class="Script" referent="93">
+      <Item class="Script" referent="98">
         <Properties>
           <string name="Name">Lighting</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6473,7 +7682,7 @@ game:GetService("ReplicatedStorage"):SetAttribute("LightingReady", true)
           <UniqueId name="UniqueId">3c45fc52de93acbecb1aebae00000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="94">
+      <Item class="Script" referent="99">
         <Properties>
           <string name="Name">MapServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6718,7 +7927,7 @@ end
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="95">
+    <Item class="Folder" referent="100">
       <Properties>
         <string name="Name">Slimes</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6740,7 +7949,7 @@ end
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">5f7c2777bb0d66f7cb1b136600000001</UniqueId>
       </Properties>
-      <Item class="Script" referent="96">
+      <Item class="Script" referent="101">
         <Properties>
           <string name="Name">SlimeServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6757,6 +7966,8 @@ end
           <BinaryString name="SerializedOverrides">
           </BinaryString>
           <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
+local CoinService = require(game:GetService("ServerScriptService"):WaitForChild("Coins"):WaitForChild("CoinService"))
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Map = ReplicatedStorage:WaitForChild("Map")
@@ -6797,6 +8008,12 @@ local rng = Random.new()
 local alive = {}
 local chunks = {}
 local lastAttack = {}
+local playerSegment = {}
+local retired = {}
+
+local function segmentAt(z)
+	return math.max(math.floor(z / (Config.ChunkLength * Config.ChunksPerBiome)), 0)
+end
 
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Include
@@ -6848,7 +8065,7 @@ end
 local function spawnSlime(index, record, avoid)
 	for _ = 1, 12 do
 		local z = index * Config.ChunkLength + rng:NextNumber(8, Config.ChunkLength - 8)
-		if z < SAFE_Z then
+		if z < SAFE_Z or retired[segmentAt(z)] then
 			continue
 		end
 		local center, width = MapGenerator.trailAt(seed, z)
@@ -6939,7 +8156,16 @@ local function remove(slime)
 	slime.config:Destroy()
 end
 
-local function damage(slime, amount, source)
+local function kill(slime, floor, now)
+	alive[slime] = nil
+	slime.record.count -= 1
+	slime.record.nextRespawn = now + RESPAWN_TIME
+	hop(slime, floor, floor, -1, 0.5, 0)
+	slime.config:SetAttribute("Dead", true)
+	task.delay(1.5, slime.config.Destroy, slime.config)
+end
+
+local function damage(slime, amount, source, attacker)
 	slime.health = math.max(slime.health - amount, 0)
 	local config = slime.config
 	local now = workspace:GetServerTimeNow()
@@ -6948,12 +8174,9 @@ local function damage(slime, amount, source)
 	config:SetAttribute("Health", slime.health)
 
 	if slime.health <= 0 then
-		alive[slime] = nil
-		slime.record.count -= 1
-		slime.record.nextRespawn = now + RESPAWN_TIME
-		hop(slime, floor, floor, -1, 0.5, 0)
-		config:SetAttribute("Dead", true)
-		task.delay(1.5, config.Destroy, config)
+		kill(slime, floor, now)
+		local bonus = math.floor(config:GetAttribute("MaxHealth") / 75)
+		CoinService.drop(attacker, floor, rng:NextInteger(1, 3) + bonus)
 		return
 	end
 
@@ -6991,7 +8214,7 @@ attack.OnServerEvent:Connect(function(player)
 		end
 	end
 	if best then
-		damage(best, ATTACK_DAMAGE, root.Position)
+		damage(best, ATTACK_DAMAGE, root.Position, player)
 	end
 end)
 
@@ -7037,11 +8260,56 @@ local function manageChunks(targets)
 	end
 end
 
+local function trackBiomes(targets, now)
+	local occupied, left, entered = {}, {}, {}
+	for _, entry in targets do
+		local segment = segmentAt(entry.root.Position.Z)
+		local previous = playerSegment[entry.player]
+		playerSegment[entry.player] = segment
+		occupied[segment] = true
+		if previous and previous ~= segment then
+			left[previous] = true
+		end
+		if retired[segment] then
+			retired[segment] = nil
+			entered[segment] = true
+		end
+	end
+
+	for segment in left do
+		if occupied[segment] then
+			continue
+		end
+		retired[segment] = true
+		for slime in alive do
+			if segmentAt(slime.home.Z) == segment then
+				local current = SlimeMotion.sample(slime.config, now)
+				kill(slime, ground(current.X, current.Z) or slime.config:GetAttribute("To"), now)
+			end
+		end
+	end
+
+	for index, record in chunks do
+		if entered[segmentAt(index * Config.ChunkLength)] then
+			for _ = record.count + 1, PER_CHUNK do
+				spawnSlime(index, record, targets)
+			end
+		end
+	end
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	playerSegment[player] = nil
+end)
+
 local nextManage = 0
+local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt }
 
 while true do
 	local now = workspace:GetServerTimeNow()
 	local targets = roots()
+	trackBiomes(targets, now)
+	PetCombat.step(targets, now, world)
 
 	if now >= nextManage then
 		nextManage = now + 1
@@ -7073,8 +8341,764 @@ end
         </Properties>
       </Item>
     </Item>
+    <Item class="Folder" referent="102">
+      <Properties>
+        <string name="Name">Coins</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">30fd29ac379e5e80cb1b1f7c00000000</UniqueId>
+      </Properties>
+      <Item class="ModuleScript" referent="103">
+        <Properties>
+          <string name="Name">CoinService</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local AUTOSAVE = 60
+local LIFETIME = 60
+local REACH = 24
+
+local CoinService = {}
+
+local storeOk, store = pcall(function()
+	return DataStoreService:GetDataStore("PlayerCoins_v1")
+end)
+if not storeOk then
+	warn("Coins will not save: " .. tostring(store))
+	store = nil
+end
+
+local remote = Instance.new("RemoteEvent")
+remote.Name = "CoinDrop"
+remote.Parent = ReplicatedStorage
+
+local sessions = {}
+local drops = {}
+local nextId = 0
+
+local function publish(session)
+	session.player:SetAttribute("Coins", session.stored + session.pending)
+end
+
+local function save(session)
+	while session.saving do
+		task.wait()
+	end
+	local amount = session.pending
+	if not store or amount == 0 then
+		return true
+	end
+	session.saving = true
+	local ok, result = pcall(function()
+		return store:UpdateAsync(session.key, function(old)
+			return math.max((old or 0) + amount, 0)
+		end)
+	end)
+	if ok then
+		session.pending -= amount
+		session.stored = result
+		session.synced = true
+		publish(session)
+	else
+		warn("Coin save failed: " .. tostring(result))
+	end
+	session.saving = false
+	return ok
+end
+
+local function load(session)
+	for attempt = 1, 4 do
+		local ok, value = pcall(function()
+			return store:GetAsync(session.key)
+		end)
+		if ok then
+			if not session.synced then
+				session.stored = value or 0
+				publish(session)
+			end
+			return
+		end
+		warn("Coin load failed: " .. tostring(value))
+		task.wait(attempt * 2)
+	end
+end
+
+local function join(player)
+	if sessions[player] then
+		return
+	end
+	local session = { player = player, key = "p" .. player.UserId, stored = 0, pending = 0 }
+	sessions[player] = session
+	publish(session)
+	if store then
+		task.spawn(load, session)
+	end
+end
+
+local function flush(player)
+	local session = sessions[player]
+	if not session then
+		return
+	end
+	for attempt = 1, 4 do
+		if save(session) then
+			break
+		end
+		task.wait(attempt)
+	end
+	sessions[player] = nil
+end
+
+function CoinService.add(player, amount)
+	local session = sessions[player]
+	if session then
+		session.pending += amount
+		publish(session)
+	end
+end
+
+function CoinService.spend(player, price)
+	local session = sessions[player]
+	if not session or session.stored + session.pending < price then
+		return false
+	end
+	session.pending -= price
+	publish(session)
+	task.spawn(save, session)
+	return true
+end
+
+function CoinService.save(player)
+	local session = sessions[player]
+	return session ~= nil and save(session)
+end
+
+function CoinService.drop(player, position, count)
+	if not sessions[player] then
+		return
+	end
+	for _ = 1, count do
+		nextId += 1
+		drops[nextId] = { player = player, position = position, expires = os.clock() + LIFETIME }
+		remote:FireClient(player, "drop", nextId, position)
+	end
+end
+
+remote.OnServerEvent:Connect(function(player, id)
+	local drop = type(id) == "number" and drops[id]
+	if not drop or drop.player ~= player or os.clock() > drop.expires then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid or humanoid.Health <= 0 or (root.Position - drop.position).Magnitude > REACH then
+		return
+	end
+	drops[id] = nil
+	remote:FireClient(player, "taken", id)
+	CoinService.add(player, 1)
+end)
+
+Players.PlayerAdded:Connect(join)
+Players.PlayerRemoving:Connect(flush)
+for _, player in Players:GetPlayers() do
+	join(player)
+end
+
+task.spawn(function()
+	while true do
+		task.wait(AUTOSAVE)
+		local now = os.clock()
+		for id, drop in drops do
+			if now > drop.expires or not drop.player.Parent then
+				drops[id] = nil
+			end
+		end
+		for _, session in sessions do
+			task.spawn(save, session)
+		end
+	end
+end)
+
+game:BindToClose(function()
+	for player in sessions do
+		task.spawn(flush, player)
+	end
+	while next(sessions) do
+		task.wait()
+	end
+end)
+
+return CoinService
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">3c3c21d9024e0fa2cb1b1f7c00000002</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="104">
+      <Properties>
+        <string name="Name">Pets</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">7993b3548666b5b9cb1b207000000000</UniqueId>
+      </Properties>
+      <Item class="Script" referent="105">
+        <Properties>
+          <string name="Name">PetServer</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local CoinService = require(ServerScriptService:WaitForChild("Coins"):WaitForChild("CoinService"))
+local Slimes = ReplicatedStorage:WaitForChild("Slimes")
+local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
+local PetConfig = require(Slimes:WaitForChild("PetConfig"))
+
+local storeOk, store = pcall(function()
+	return DataStoreService:GetDataStore("PlayerPets_v1")
+end)
+if not storeOk then
+	store = nil
+end
+
+local buy = Instance.new("RemoteFunction")
+buy.Name = "BuyPetJar"
+buy.Parent = ReplicatedStorage
+
+local equipRemote = Instance.new("RemoteEvent")
+equipRemote.Name = "EquipPet"
+equipRemote.Parent = ReplicatedStorage
+
+local biomes = {}
+for biome in SlimeKinds do
+	table.insert(biomes, biome)
+end
+
+local rng = Random.new()
+local sessions = {}
+
+local function encode(pet)
+	return table.concat({ pet.biome, pet.kind, pet.face, pet.rarity }, "|")
+end
+
+local function owned(session)
+	local list = table.clone(session.stored)
+	table.move(session.unsaved, 1, #session.unsaved, #list + 1, list)
+	return list
+end
+
+local function publish(player, session)
+	local list = {}
+	for _, pet in owned(session) do
+		table.insert(list, encode(pet))
+	end
+	player:SetAttribute("PetInventory", table.concat(list, ";"))
+	player:SetAttribute("Pet", session.equipped and encode(session.equipped))
+end
+
+local function save(player)
+	local session = sessions[player]
+	if not session or not store then
+		return true
+	end
+	while session.saving do
+		task.wait()
+	end
+	local count = #session.unsaved
+	local changes = session.changes
+	if count == 0 and changes == session.savedChanges then
+		return true
+	end
+	session.saving = true
+	local added = table.move(session.unsaved, 1, count, 1, {})
+	local equipped = session.equipped
+	local ok, result = pcall(function()
+		return store:UpdateAsync("p" .. player.UserId, function(old)
+			local data = old or { owned = {} }
+			local list = table.clone(data.owned)
+			table.move(added, 1, #added, #list + 1, list)
+			local keep = data.equipped
+			if changes > 0 then
+				keep = equipped
+			end
+			return { owned = list, equipped = keep }
+		end)
+	end)
+	if ok then
+		for _ = 1, count do
+			table.remove(session.unsaved, 1)
+		end
+		session.stored = result.owned
+		session.synced = true
+		session.savedChanges = changes
+		if session.changes == 0 then
+			session.equipped = result.equipped
+		end
+		publish(player, session)
+	else
+		warn("Pet save failed: " .. tostring(result))
+	end
+	session.saving = false
+	return ok
+end
+
+local function join(player)
+	local session = { stored = {}, unsaved = {}, changes = 0, savedChanges = 0 }
+	sessions[player] = session
+	publish(player, session)
+	if not store then
+		return
+	end
+	for attempt = 1, 4 do
+		local ok, data = pcall(function()
+			return store:GetAsync("p" .. player.UserId)
+		end)
+		if ok then
+			if data and not session.synced then
+				session.stored = data.owned or {}
+				if session.changes == 0 then
+					session.equipped = data.equipped
+				end
+				publish(player, session)
+			end
+			return
+		end
+		task.wait(attempt * 2)
+	end
+end
+
+local function flush(player)
+	for attempt = 1, 4 do
+		if save(player) then
+			break
+		end
+		task.wait(attempt)
+	end
+	sessions[player] = nil
+end
+
+buy.OnServerInvoke = function(player, choice)
+	local jar = type(choice) == "number" and PetConfig.Jars[choice]
+	if not jar then
+		return nil, "Unknown jar"
+	end
+	local session = sessions[player]
+	if not session or session.busy then
+		return nil, "Please wait"
+	end
+	if not CoinService.spend(player, jar.price) then
+		return nil, "Not enough coins"
+	end
+	session.busy = true
+	local biome = biomes[rng:NextInteger(1, #biomes)]
+	local pet = {
+		biome = biome,
+		kind = rng:NextInteger(1, #SlimeKinds[biome]),
+		face = PetConfig.Faces[rng:NextInteger(1, #PetConfig.Faces)],
+		rarity = PetConfig.rarity(jar.odds, rng:NextNumber(0, 100)),
+	}
+	table.insert(session.unsaved, pet)
+	publish(player, session)
+	task.spawn(save, player)
+	task.delay(5, function()
+		session.busy = false
+	end)
+	return pet
+end
+
+equipRemote.OnServerEvent:Connect(function(player, value)
+	local session = sessions[player]
+	if not session or type(value) ~= "string" then
+		return
+	end
+	for _, pet in owned(session) do
+		if encode(pet) == value then
+			local same = session.equipped and encode(session.equipped) == value
+			session.equipped = if same then nil else pet
+			session.changes += 1
+			publish(player, session)
+			return
+		end
+	end
+end)
+
+Players.PlayerAdded:Connect(join)
+Players.PlayerRemoving:Connect(flush)
+for _, player in Players:GetPlayers() do
+	task.spawn(join, player)
+end
+
+task.spawn(function()
+	while true do
+		task.wait(60)
+		for player in sessions do
+			task.spawn(save, player)
+		end
+	end
+end)
+
+game:BindToClose(function()
+	for player in sessions do
+		task.spawn(flush, player)
+	end
+	while next(sessions) do
+		task.wait()
+	end
+end)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">056044dce99f3d38cb1b207000000004</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="106">
+        <Properties>
+          <string name="Name">PetCombat</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Slimes = ReplicatedStorage:WaitForChild("Slimes")
+local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
+local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
+local PetState = require(script.Parent:WaitForChild("PetState"))
+
+local HUNT = 22
+local REACH = 9
+local RETALIATE = 10
+local TOUCH = 6
+local COOLDOWN = 0.5
+
+local PetCombat = {}
+
+local folder = Instance.new("Folder")
+folder.Name = "Pets"
+folder.Parent = workspace
+
+local pets = {}
+local states = {}
+
+local function flat(vector)
+	return Vector3.new(vector.X, 0, vector.Z)
+end
+
+local function hop(pet, to, delay, duration, height, reverse)
+	local config = pet.config
+	local from = config:GetAttribute("To")
+	local now = workspace:GetServerTimeNow()
+	config:SetAttribute("Reverse", reverse == true)
+	config:SetAttribute("From", from)
+	config:SetAttribute("To", to)
+	config:SetAttribute("HopTime", duration)
+	config:SetAttribute("HopHeight", height)
+	config:SetAttribute("HopStart", now + delay)
+	pet.nextHop = now + delay + duration
+end
+
+local function discard(player)
+	local pet = pets[player]
+	if pet then
+		pet.config:Destroy()
+		pets[player] = nil
+	end
+end
+
+local function sync(pet)
+	pet.config:SetAttribute("Health", pet.state.health)
+	pet.config:SetAttribute("Dead", pet.state.dead)
+end
+
+local function create(player, root, value, segment)
+	local data = string.split(value, "|")
+	local kinds = SlimeKinds[data[1]]
+	local kind = kinds and kinds[tonumber(data[2])]
+	if not kind then
+		return nil
+	end
+	states[player] = states[player] or {}
+	local state = states[player][value]
+	if not state then
+		state = PetState.new(tonumber(data[4]) or 1, segment)
+		states[player][value] = state
+	end
+
+	local config = Instance.new("Configuration")
+	config.Name = "Pet"
+	local position = root.Position - Vector3.new(0, 3, 0)
+	local scale = kind.scale * 0.42
+	for key, attribute in {
+		Owner = player.UserId,
+		Biome = data[1],
+		Kind = tonumber(data[2]),
+		Face = data[3],
+		Scale = scale,
+		MaxHealth = state.max,
+		Health = state.health,
+		Dead = state.dead,
+		From = position,
+		To = position,
+		HopTime = 0.2,
+		HopHeight = 0,
+		HopStart = 0,
+		Reverse = false,
+	} do
+		config:SetAttribute(key, attribute)
+	end
+	config.Parent = folder
+
+	local pet = { config = config, value = value, state = state, radius = 2.7 * scale, nextHop = 0, nextAttack = 0, touched = 0 }
+	pets[player] = pet
+	return pet
+end
+
+local function hurt(pet, amount)
+	PetState.hurt(pet.state, amount)
+	if pet.state.dead then
+		pet.strike = nil
+	end
+	sync(pet)
+end
+
+local function move(pet, root, now, world)
+	local from = pet.config:GetAttribute("To")
+
+	local strike = pet.strike
+	if strike then
+		pet.strike = nil
+		local slime = strike.slime
+		if world.alive[slime] then
+			local position = SlimeMotion.sample(slime.config, now)
+			if flat(position - from).Magnitude < slime.radius + 3 then
+				world.damage(slime, pet.state.damage, strike.origin, strike.player)
+				hurt(pet, RETALIATE)
+			end
+		end
+		if not pet.state.dead then
+			hop(pet, strike.origin, 0, 0.3, 2, true)
+			pet.nextAttack = now + 0.3 + COOLDOWN
+		end
+		return
+	end
+
+	local home = root.CFrame:PointToWorldSpace(Vector3.new(3, -3, 4))
+	local goal, target = home, nil
+	if not pet.state.dead then
+		local best = HUNT
+		for slime in world.alive do
+			local position = SlimeMotion.sample(slime.config, now)
+			local distance = flat(position - root.Position).Magnitude
+			if distance < best and math.abs(position.Y - root.Position.Y) < 9 then
+				best, target = distance, slime
+				goal = position
+			end
+		end
+	end
+
+	local offset = goal - from
+	local distance = flat(offset).Magnitude
+	if (home - from).Magnitude > 60 then
+		pet.config:SetAttribute("To", home)
+		hop(pet, home, 0, 0.2, 0)
+		return
+	end
+
+	if target and distance <= REACH then
+		if now >= pet.nextAttack then
+			local away = if distance > 0.1 then flat(offset).Unit else Vector3.zero
+			local impact = goal - away * target.radius * 0.6
+			hop(pet, impact, 0.08, 0.26, 3)
+			pet.strike = { slime = target, origin = from, player = Players:GetPlayerByUserId(pet.config:GetAttribute("Owner")) }
+		end
+		return
+	end
+
+	if distance > 1.5 then
+		local spot = from + offset.Unit * math.min(offset.Magnitude, 8)
+		local floor = world.ground(spot.X, spot.Z) or Vector3.new(spot.X, home.Y, spot.Z)
+		hop(pet, floor, 0.08, if pet.state.dead then 0.32 else 0.24, if pet.state.dead then 0 else 1.6)
+	end
+end
+
+function PetCombat.step(targets, now, world)
+	local present = {}
+	for _, entry in targets do
+		local player, root = entry.player, entry.root
+		local value = player:GetAttribute("Pet")
+		if not value then
+			continue
+		end
+		present[player] = true
+		local segment = world.segmentAt(root.Position.Z)
+		local pet = pets[player]
+		if pet and pet.value ~= value then
+			discard(player)
+			pet = nil
+		end
+		pet = pet or create(player, root, value, segment)
+		if not pet then
+			continue
+		end
+
+		for _, state in states[player] do
+			if PetState.enter(state, segment) and state == pet.state then
+				sync(pet)
+			end
+		end
+
+		if now >= pet.nextHop then
+			move(pet, root, now, world)
+		end
+
+		if not pet.state.dead and not pet.strike and now - pet.touched >= 1 then
+			local position = SlimeMotion.sample(pet.config, now)
+			for slime in world.alive do
+				local offset = SlimeMotion.sample(slime.config, now) - position
+				if flat(offset).Magnitude < slime.radius + pet.radius and math.abs(offset.Y) < 5 then
+					pet.touched = now
+					hurt(pet, TOUCH)
+					break
+				end
+			end
+		end
+	end
+
+	for player in pets do
+		if not present[player] then
+			discard(player)
+		end
+	end
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	discard(player)
+	states[player] = nil
+end)
+
+return PetCombat
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">4421db9d7f43ab4dcb1b25c500000000</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="107">
+        <Properties>
+          <string name="Name">PetState</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local PetState = {}
+
+function PetState.new(rarity, segment)
+	local health = 75 + 25 * rarity
+	return { health = health, max = health, damage = 10 + 5 * rarity, segment = segment, dead = false }
+end
+
+function PetState.hurt(state, amount)
+	if state.dead then
+		return
+	end
+	state.health = math.max(state.health - amount, 0)
+	state.dead = state.health == 0
+end
+
+function PetState.enter(state, segment)
+	if segment <= state.segment then
+		return false
+	end
+	state.segment = segment
+	state.health = state.max
+	state.dead = false
+	return true
+end
+
+return PetState
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">0a03ee7d9133a2f7cb1b25c500000001</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
   </Item>
-  <Item class="ServerStorage" referent="97">
+  <Item class="ServerStorage" referent="108">
     <Properties>
       <string name="Name">ServerStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7087,7 +9111,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039c</UniqueId>
     </Properties>
-    <Item class="Folder" referent="98">
+    <Item class="Folder" referent="109">
       <Properties>
         <string name="Name">.build</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7109,7 +9133,7 @@ end
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef1</UniqueId>
       </Properties>
-      <Item class="Script" referent="99">
+      <Item class="Script" referent="110">
         <Properties>
           <string name="Name">notes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7134,7 +9158,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef2</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="100">
+      <Item class="Script" referent="111">
         <Properties>
           <string name="Name">task</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7160,7 +9184,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       </Item>
     </Item>
   </Item>
-  <Item class="ServiceVisibilityService" referent="101">
+  <Item class="ServiceVisibilityService" referent="112">
     <Properties>
       <string name="Name">ServiceVisibilityService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7176,7 +9200,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <BinaryString name="VisibleServices"><![CDATA[AQAAAAIQAAAAVm9pY2VDaGF0U2VydmljZQ==]]></BinaryString>
     </Properties>
   </Item>
-  <Item class="Teams" referent="102">
+  <Item class="Teams" referent="113">
     <Properties>
       <string name="Name">Teams</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7190,7 +9214,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c0</UniqueId>
     </Properties>
   </Item>
-  <Item class="TestService" referent="103">
+  <Item class="TestService" referent="114">
     <Properties>
       <string name="Name">TestService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7213,7 +9237,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c1</UniqueId>
     </Properties>
   </Item>
-  <Item class="UGCAvatarService" referent="104">
+  <Item class="UGCAvatarService" referent="115">
     <Properties>
       <string name="Name">UGCAvatarService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7227,7 +9251,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c2</UniqueId>
     </Properties>
   </Item>
-  <Item class="VideoService" referent="105">
+  <Item class="VideoService" referent="116">
     <Properties>
       <string name="Name">VideoService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7241,7 +9265,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003e7</UniqueId>
     </Properties>
   </Item>
-  <Item class="VoiceChatService" referent="106">
+  <Item class="VoiceChatService" referent="117">
     <Properties>
       <string name="Name">VoiceChatService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7259,7 +9283,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <token name="UseAudioApi">2</token>
     </Properties>
   </Item>
-  <Item class="BranchService" referent="107">
+  <Item class="BranchService" referent="118">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7275,7 +9299,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000edd</UniqueId>
     </Properties>
   </Item>
-  <Item class="PermissionsService" referent="108">
+  <Item class="PermissionsService" referent="119">
     <Properties>
       <string name="Name">PermissionsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
