@@ -9,6 +9,7 @@ local SlimeModel = require(Slimes:WaitForChild("SlimeModel"))
 local PetConfig = require(Slimes:WaitForChild("PetConfig"))
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
 local buy = ReplicatedStorage:WaitForChild("BuyPetJar")
 local equipRemote = ReplicatedStorage:WaitForChild("EquipPet")
 
@@ -174,6 +175,9 @@ local function reveal(pet, jarType)
 				popped = true
 				table.insert(labels, label(overlay, kind.name .. "  " .. pet.face, UDim2.fromScale(0.5, 0.72), UDim2.fromScale(0.8, 0.06)))
 				table.insert(labels, label(overlay, rarity.name, UDim2.fromScale(0.5, 0.79), UDim2.fromScale(0.6, 0.05), rarity.color))
+				for index, item in labels do
+					Motion.pop(item, (index - 1) * 0.12, 0.2)
+				end
 				task.spawn(function()
 					local ok, message = pcall(flyToInventory, kind, pet.face, anchor:PointToWorldSpace(UP * 2))
 					if not ok then
@@ -203,7 +207,10 @@ local function reveal(pet, jarType)
 
 	stage:ClearAllChildren()
 	for _, item in labels do
-		item:Destroy()
+		local leave = Motion.tween(Motion.scaleOf(item), { Scale = 0 }, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In))
+		leave.Completed:Once(function()
+			item:Destroy()
+		end)
 	end
 end
 
@@ -217,6 +224,7 @@ local function setupInventory()
 	local page = 0
 	local pager = make("TextButton", count, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
 
+	local bumped = nil
 	local function refresh()
 		local value = player:GetAttribute("PetInventory") or ""
 		local list = if value == "" then {} else string.split(value, ";")
@@ -250,7 +258,11 @@ local function setupInventory()
 				Color = if active then WHITE else PetConfig.Rarities[tonumber(data[4])].color,
 				Thickness = if active then 5 else 2,
 			})
+			if bumped == entry then
+				Motion.pop(button, 0, 0.8)
+			end
 			button.Activated:Connect(function()
+				bumped = entry
 				equipRemote:FireServer(entry)
 			end)
 		end
@@ -259,6 +271,9 @@ local function setupInventory()
 	pager.Activated:Connect(function()
 		page += 1
 		refresh()
+		for index = 1, 18 do
+			Motion.pop(menus:FindFirstChild("PetSlot" .. index, true), index * 0.015)
+		end
 	end)
 	player:GetAttributeChangedSignal("PetInventory"):Connect(refresh)
 	player:GetAttributeChangedSignal("Pet"):Connect(refresh)
@@ -304,8 +319,10 @@ local function buyJar(index, price)
 		end
 	else
 		price.Text = if sent then reason else "Try again"
+		Motion.pop(price)
 		task.wait(1.5)
 		price.Text = jarType.price .. " Coins"
+		Motion.pop(price)
 	end
 	revealing = false
 end
@@ -414,6 +431,7 @@ local function setupShop()
 		ZIndex = 5,
 	})
 	make("UICorner", panel, { CornerRadius = UDim.new(0, 12) })
+	panel:SetAttribute("Still", true)
 	local function shade()
 		panel.BackgroundColor3 = slot.ImageColor3:Lerp(Color3.new(0, 0, 0), 0.3)
 	end
@@ -428,7 +446,7 @@ local function setupShop()
 	})
 
 	local function slide(instance, goal, direction)
-		local tween = TweenService:Create(instance, TweenInfo.new(0.35, Enum.EasingStyle.Quint, direction or Enum.EasingDirection.Out), { Position = goal })
+		local tween = TweenService:Create(instance, TweenInfo.new(0.45, Enum.EasingStyle.Back, direction or Enum.EasingDirection.Out), { Position = goal })
 		tween:Play()
 		return tween
 	end
@@ -441,6 +459,13 @@ local function setupShop()
 			return
 		end
 		current = name
+		for _, child in pages[name]:GetChildren() do
+			if child:IsA("ScrollingFrame") then
+				Motion.stagger(child)
+			elseif child:IsA("GuiObject") then
+				Motion.pop(child, 0.1)
+			end
+		end
 		for key, page in pages do
 			slide(page, UDim2.fromScale(order[key] - order[name], 0))
 		end
@@ -471,6 +496,9 @@ local function setupShop()
 			panel.Visible = true
 		end
 		slide(panel, UDim2.fromScale(0, 0))
+		for index, child in pages.Jars:GetChildren() do
+			Motion.pop(child, 0.1 + index * 0.06)
+		end
 	end)
 
 	pcall(jar, preview, PetConfig.Rarities[3].color, PetConfig.Jars[1].lid)

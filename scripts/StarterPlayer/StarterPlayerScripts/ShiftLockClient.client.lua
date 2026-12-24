@@ -1,20 +1,18 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
 
 local rgb = Color3.fromRGB
 local ON = rgb(110, 230, 100)
 
 local player = Players.LocalPlayer
 local menus = player:WaitForChild("PlayerGui"):WaitForChild("Menus")
--- Living inside the coin counter keeps the button under it at every screen size.
 local counter = menus:WaitForChild("CoinCounter")
 
--- Turn off Roblox's own shift lock so the two don't fight.
 pcall(function()
 	player.DevEnableMouseLock = false
 end)
@@ -42,7 +40,6 @@ local function text(parent, value, size, position, textSize, color)
 	make("UIStroke", label, { Color = PolyArt.Ink, Thickness = math.max(textSize / 12, 1.5) })
 end
 
--- Same size, panel and seed as the Inventory, Trade and Shop buttons.
 local background = PolyArt.image(PolyArt.panel(88, 88, rgb(225, 225, 225), 20, 5))
 local button = make("ImageButton", counter, {
 	Name = "ShiftLock",
@@ -74,20 +71,10 @@ if UserInputService.KeyboardEnabled then
 	text(button, "Shift", UDim2.fromOffset(40, 20), UDim2.fromOffset(22, 14), 13, rgb(255, 238, 208))
 end
 
-local hover = make("UIScale", button, {})
-local function grow(amount)
-	TweenService:Create(hover, TweenInfo.new(0.12), { Scale = amount }):Play()
-end
-button.MouseEnter:Connect(function()
-	grow(1.1)
-end)
-button.MouseLeave:Connect(function()
-	grow(1)
-end)
+Motion.pop(button, 0.35, 0)
 
 local locked = false
 
--- The coin panel already follows the biome colors, so copy its tint. Green means on.
 local panel = counter:WaitForChild("Panel")
 local property = if background then "ImageColor3" else "BackgroundColor3"
 local function shade()
@@ -111,7 +98,7 @@ end
 
 local function toggle()
 	locked = not locked
-	shade()
+	Motion.tween(button, { [property] = if locked then ON else panel[property] }, TweenInfo.new(0.3, Enum.EasingStyle.Sine))
 	if not locked then
 		release()
 		local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -122,7 +109,6 @@ local function toggle()
 end
 
 button.Activated:Connect(toggle)
--- The mouse is held at the center while locked, so keyboards need Shift to get out.
 UserInputService.InputBegan:Connect(function(input)
 	if UserInputService:GetFocusedTextBox() then
 		return
@@ -133,10 +119,9 @@ UserInputService.InputBegan:Connect(function(input)
 end)
 
 local SHOULDER = Vector3.new(1.75, 0, 0)
-local amount = 0 -- 0 is unlocked, 1 is fully locked
+local amount = 0
 
 RunService:BindToRenderStep("ShiftLock", Enum.RenderPriority.Camera.Value + 1, function(dt)
-	-- Nothing to do once the camera has finished easing back.
 	if not locked and amount == 0 then
 		return
 	end
@@ -166,7 +151,6 @@ RunService:BindToRenderStep("ShiftLock", Enum.RenderPriority.Camera.Value + 1, f
 	humanoid.AutoRotate = humanoid.Sit
 	local look = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
 	if not humanoid.Sit and look.Magnitude > 0.01 then
-		-- Turn gently at first, then follow the camera exactly once locked in.
 		local follow = math.max(1 - math.exp(-14 * dt), amount ^ 12)
 		local goal = CFrame.lookAlong(root.Position, look.Unit)
 		root.CFrame = root.CFrame:Lerp(goal, math.min(follow, 1))

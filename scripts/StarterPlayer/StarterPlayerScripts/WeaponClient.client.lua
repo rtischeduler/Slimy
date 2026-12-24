@@ -7,6 +7,7 @@ local Config = require(Weapons:WaitForChild("WeaponConfig"))
 local WeaponModel = require(Weapons:WaitForChild("WeaponModel"))
 local Animations = require(Weapons:WaitForChild("WeaponAnimations"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
 local buy = ReplicatedStorage:WaitForChild("BuyWeapon")
 local equip = ReplicatedStorage:WaitForChild("EquipWeapon")
 
@@ -135,6 +136,7 @@ local function setupShop()
 		ZIndex = 5,
 	})
 	make("UICorner", panel, { CornerRadius = UDim.new(0, 12) })
+	panel:SetAttribute("Still", true)
 	local function shade()
 		panel.BackgroundColor3 = slot.ImageColor3:Lerp(Color3.new(0, 0, 0), 0.3)
 	end
@@ -150,6 +152,7 @@ local function setupShop()
 
 	local expanded = nil
 	local note = {}
+	local bumped = nil
 
 	local function showVariants()
 		clear(variants)
@@ -165,7 +168,11 @@ local function setupShop()
 			local button = box("TextButton", card, UDim2.new(0, 8, 1, -38), UDim2.new(1, -16, 0, 32),
 				if equipped then rgb(84, 170, 240) elseif set[weapon.key] then rgb(84, 70, 110) else rgb(78, 160, 80))
 			local text = label(button, note[weapon.key] or (if equipped then "Equipped" elseif set[weapon.key] then "Equip" else `{weapon.price} Coins`), 5, 22)
+			if bumped == weapon.key then
+				Motion.pop(card, 0, 0.85)
+			end
 			button.Activated:Connect(function()
+				bumped = weapon.key
 				if set[weapon.key] then
 					equip:FireServer(weapon.key)
 					return
@@ -193,6 +200,7 @@ local function setupShop()
 
 	local function expand(kind)
 		expanded = kind
+		bumped = nil
 		title.Text = if kind then kind.name else "Weapons"
 		types.Visible = not kind
 		variants.Visible = kind ~= nil
@@ -200,6 +208,10 @@ local function setupShop()
 			variants.CanvasPosition = Vector2.zero
 			showVariants()
 		end
+		local shown = if kind then variants else types
+		Motion.enter(shown, UDim2.fromOffset(if kind then 90 else -90, 0))
+		Motion.stagger(shown)
+		Motion.pop(title, 0, 0.7)
 	end
 
 	for order, kind in Config.Types do
@@ -217,12 +229,12 @@ local function setupShop()
 		if expanded then
 			expand(nil)
 		else
-			panel.Visible = false
+			Motion.close(panel)
 		end
 	end)
 	open.Activated:Connect(function()
 		expand(nil)
-		panel.Visible = true
+		Motion.open(panel)
 	end)
 	local function changed()
 		if expanded then
@@ -242,6 +254,7 @@ local function setupInventory()
 	local scroll = grid(page, UDim2.fromOffset(6, 0), UDim2.new(1, -12, 1, 0), UDim2.fromOffset(160, 170))
 	local empty = label(page, "No weapons yet. Buy one in the Shop.", 120, 26, rgb(255, 238, 208))
 
+	local bumped = nil
 	local function refresh()
 		clear(scroll)
 		local _, list = owned()
@@ -257,7 +270,11 @@ local function setupInventory()
 			preview(card, weapon, 26, 70)
 			stats(card, weapon, 98)
 			label(card, if equipped then "Equipped" else "Equip", 148, 18, GOLD)
+			if bumped == weapon.key then
+				Motion.pop(card, 0, 0.85)
+			end
 			card.Activated:Connect(function()
+				bumped = weapon.key
 				equip:FireServer(weapon.key)
 			end)
 		end
@@ -267,7 +284,6 @@ local function setupInventory()
 	refresh()
 end
 
--- Weapons are held directly, so there is no hotbar.
 task.spawn(function()
 	while not pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.Backpack, false) do
 		task.wait(0.5)

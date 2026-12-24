@@ -52,48 +52,8 @@ local function mix(seed, value)
 	return (seed * 7919 + value * 104729 + 12345) % 2147483647
 end
 
-local function shuffled(seed, cycle)
-	local rng = Random.new(mix(seed, cycle + 500000))
-	local list = table.clone(Biomes.Order)
-	for i = #list, 2, -1 do
-		local j = rng:NextInteger(1, i)
-		list[i], list[j] = list[j], list[i]
-	end
-	return list
-end
-
-local cycles = {}
-
-local function buildCycle(seed, cycle)
-	local list = shuffled(seed, cycle)
-	if cycle == 0 then
-		local first = table.find(list, Config.FirstBiome)
-		if first then
-			list[1], list[first] = list[first], list[1]
-		end
-	else
-		local previous = shuffled(seed, cycle - 1)
-		if list[1] == previous[#previous] then
-			list[1], list[2] = list[2], list[1]
-		end
-	end
-	return list
-end
-
-local function cycleList(seed, cycle)
-	local key = seed .. "/" .. cycle
-	local list = cycles[key]
-	if not list then
-		list = buildCycle(seed, cycle)
-		cycles[key] = list
-	end
-	return list
-end
-
 local function segmentName(seed, segment)
-	segment = math.max(segment, 0)
-	local count = #Biomes.Order
-	return cycleList(seed, segment // count)[segment % count + 1]
+	return Biomes.Order[math.max(segment, 0) % #Biomes.Order + 1]
 end
 
 function MapGenerator.biomeName(seed, z)
@@ -113,9 +73,10 @@ function MapGenerator.trailAt(seed, z)
 	return Vector3.new(math.clamp(x, -55, 55), math.clamp(height, 3, 10), z), math.clamp(width, 6, 11)
 end
 
-function MapGenerator.spawnCFrame(seed)
-	local start = MapGenerator.trailAt(seed, 30)
-	local ahead = MapGenerator.trailAt(seed, 60)
+function MapGenerator.spawnCFrame(seed, z)
+	z = math.max(z or 30, 30)
+	local start = MapGenerator.trailAt(seed, z)
+	local ahead = MapGenerator.trailAt(seed, z + 30)
 	local position = start + UP * 0.5
 	return CFrame.lookAt(position, Vector3.new(ahead.X, position.Y, ahead.Z))
 end

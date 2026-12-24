@@ -198,7 +198,6 @@ function icons.Shop(add)
 	gem(add, 50, 70, 11, 8, rgb(255, 204, 62))
 end
 
--- A padlock with the Shift key's arrow on it.
 function icons.ShiftLock(add)
 	local steel = rgb(196, 208, 224)
 	add(stroke(31, 50, 31, 24, 12), steel)
@@ -325,6 +324,35 @@ function icons.CandyLand(add)
 	gem(add, 50, 38, 34, 10, rgb(255, 92, 138))
 	gem(add, 50, 38, 23, 10, rgb(255, 244, 236), 0.3)
 	gem(add, 50, 38, 13, 10, rgb(112, 190, 255), 0.6)
+end
+
+function icons.Heal(add)
+	local green = rgb(96, 220, 110)
+	add({ { 36, 10 }, { 50, 10 }, { 50, 90 }, { 36, 90 } }, green:Lerp(WHITE, 0.18))
+	add({ { 50, 10 }, { 64, 10 }, { 64, 90 }, { 50, 90 } }, green)
+	add({ { 10, 36 }, { 50, 36 }, { 50, 64 }, { 10, 64 } }, green:Lerp(WHITE, 0.1))
+	add({ { 50, 36 }, { 90, 36 }, { 90, 64 }, { 50, 64 } }, green:Lerp(BLACK, 0.14))
+end
+
+function icons.Shield(add)
+	local blue = rgb(100, 180, 255)
+	split(add, { 50, 6 }, { 12, 18 }, { 50, 50 }, { 88, 18 }, blue)
+	add({ { 12, 18 }, { 50, 50 }, { 50, 94 }, { 20, 66 } }, blue:Lerp(WHITE, 0.14))
+	add({ { 88, 18 }, { 80, 66 }, { 50, 94 }, { 50, 50 } }, blue:Lerp(BLACK, 0.18))
+	gem(add, 50, 42, 15, 6, rgb(255, 214, 80))
+end
+
+function icons.Shockwave(add)
+	gem(add, 50, 50, 46, 12, rgb(150, 100, 230))
+	gem(add, 50, 50, 33, 10, rgb(196, 156, 255), 0.3)
+	gem(add, 50, 50, 20, 8, rgb(130, 84, 210), 0.6)
+	gem(add, 50, 50, 10, 6, rgb(245, 236, 255))
+end
+
+function icons.Fire(add)
+	add({ { 50, 4 }, { 68, 30 }, { 76, 20 }, { 88, 56 }, { 76, 84 }, { 50, 96 }, { 24, 84 }, { 12, 56 }, { 26, 26 }, { 36, 40 } }, rgb(240, 82, 36))
+	add({ { 50, 30 }, { 68, 58 }, { 68, 78 }, { 50, 92 }, { 32, 78 }, { 32, 60 } }, rgb(255, 150, 36))
+	gem(add, 50, 74, 15, 6, rgb(255, 226, 90))
 end
 
 function PolyArt.icon(name, size, pause)

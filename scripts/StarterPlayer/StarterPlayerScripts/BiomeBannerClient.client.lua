@@ -3,18 +3,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Map = ReplicatedStorage:WaitForChild("Map")
-local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local Config = require(Map:WaitForChild("MapConfig"))
+local Biomes = require(Map:WaitForChild("Biomes"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
-
-while not ReplicatedStorage:GetAttribute("MapSeed") do
-	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
-end
-
-local seed = ReplicatedStorage:GetAttribute("MapSeed")
 
 local rgb = Color3.fromRGB
 local WHITE = rgb(255, 255, 255)
-local HOLD = 3
+local HOLD = 2
+local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
 local WIDTH, HEIGHT = 420, 84
 local ICON = 104
 
@@ -142,12 +138,12 @@ local function announce(biome)
 	tint.Color = ColorSequence.new(WHITE, accent)
 
 	local camera = workspace.CurrentCamera
-	local width = if camera then camera.ViewportSize.X else 1280
-	scale.Scale = math.clamp(width / 900, 0.5, 1.15)
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	scale.Scale = math.clamp(math.min(viewport.X / 2100, viewport.Y / 1100), 0.3, 0.6)
 	banner.Position = UDim2.new(0.5, 0, 0, -220)
 	banner.Visible = true
 	TweenService:Create(banner, TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0, 8),
+		Position = UDim2.new(0.5, 0, 0, player.PlayerGui:GetAttribute("ProgressBottom") or 100),
 	}):Play()
 
 	task.delay(HOLD, function()
@@ -166,23 +162,18 @@ local function announce(biome)
 	end)
 end
 
-local current = nil
-
-task.spawn(function()
-	for biome in styles do
-		bake(biome)
-		task.wait()
-	end
-end)
+local seen = nil
 
 while true do
+	local saved = player:GetAttribute("SavedDistance")
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if root then
-		local biome = MapGenerator.biomeName(seed, root.Position.Z)
-		if biome ~= current then
-			current = biome
-			task.spawn(announce, biome)
+	if saved and root then
+		seen = seen or (if saved > 0 then saved // SEGMENT else -1)
+		local segment = math.floor(math.max(root.Position.Z, 0) / SEGMENT)
+		if segment > seen and segment < #Biomes.Order then
+			seen = segment
+			task.spawn(announce, Biomes.Order[segment + 1])
 		end
 	end
 	task.wait(0.2)

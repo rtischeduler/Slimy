@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Map = ReplicatedStorage:WaitForChild("Map")
 local Config = require(Map:WaitForChild("MapConfig"))
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local ProgressStore = require(script.Parent:WaitForChild("ProgressStore"))
 
 local seed = if Config.Seed ~= 0 then Config.Seed else Random.new():NextInteger(1, 1000000)
 local THICKNESS = 1
@@ -67,8 +68,13 @@ local function triangle(parent, a, b, c, color)
 end
 
 local chunks = {}
+local held = {}
+local placed = {}
 
 local function buildChunk(index)
+	if chunks[index] then
+		return
+	end
 	local data = MapGenerator.generate(seed, index)
 	local length = Config.ChunkLength
 	local middle = (index + 0.5) * length
@@ -155,7 +161,17 @@ end
 
 ReplicatedStorage:SetAttribute("MapSeed", seed)
 
-local function sendToStart(character)
+local function isHeld(index)
+	for _, centre in held do
+		if index >= centre - 1 and index <= centre + Config.ChunksAhead then
+			return true
+		end
+	end
+	return false
+end
+
+local function sendToSaved(player, character)
+	placed[player] = nil
 	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if not root then
 		return
@@ -164,19 +180,51 @@ local function sendToStart(character)
 		character.AncestryChanged:Wait()
 	end
 	task.wait(0.1)
+	root.Anchored = true
+	while player.Parent and not ProgressStore.furthest(player) do
+		task.wait(0.1)
+	end
+	if player.Character ~= character or not root.Parent then
+		return
+	end
+	local target = MapGenerator.spawnCFrame(seed, ProgressStore.furthest(player))
+	local centre = math.floor(target.Position.Z / Config.ChunkLength)
+	held[player] = centre
+	for index = math.max(centre - 1, 0), centre + Config.ChunksAhead do
+		buildChunk(index)
+	end
+	pcall(function()
+		player:RequestStreamAroundAsync(target.Position, 5)
+	end)
+	if player.Character ~= character or not root.Parent then
+		return
+	end
+	character:PivotTo(target + Vector3.new(0, 4, 0))
+	root.Anchored = false
 	root.AssemblyLinearVelocity = Vector3.zero
-	character:PivotTo(spawnCFrame + Vector3.new(0, 4, 0))
+	placed[player] = character
+	task.wait(2)
+	if player.Character == character then
+		held[player] = nil
+	end
 end
 
 local function onPlayer(player)
 	player.RespawnLocation = spawnLocation
-	player.CharacterAdded:Connect(sendToStart)
+	task.spawn(ProgressStore.load, player)
+	player.CharacterAdded:Connect(function(character)
+		sendToSaved(player, character)
+	end)
 	if player.Character then
-		task.spawn(sendToStart, player.Character)
+		task.spawn(sendToSaved, player, player.Character)
 	end
 end
 
 Players.PlayerAdded:Connect(onPlayer)
+Players.PlayerRemoving:Connect(function(player)
+	held[player] = nil
+	placed[player] = nil
+end)
 for _, player in Players:GetPlayers() do
 	onPlayer(player)
 end
@@ -196,6 +244,9 @@ while true do
 			end
 			player:SetAttribute("Distance", math.max(math.floor(root.Position.Z), 0))
 			player:SetAttribute("Biome", MapGenerator.biomeName(seed, root.Position.Z))
+			if placed[player] == player.Character then
+				ProgressStore.reach(player, root.Position.Z)
+			end
 		end
 	end
 
@@ -212,7 +263,7 @@ while true do
 	end
 
 	for index, model in chunks do
-		if not wanted[index] then
+		if not wanted[index] and not isHeld(index) then
 			model:Destroy()
 			chunks[index] = nil
 		end

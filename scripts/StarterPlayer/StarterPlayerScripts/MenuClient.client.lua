@@ -4,6 +4,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
 local BiomePalette = require(ReplicatedStorage.UI:WaitForChild("BiomePalette"))
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 
@@ -19,6 +20,7 @@ gui.Name = "Menus"
 gui.ResetOnSpawn = false
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = player:WaitForChild("PlayerGui")
+Motion.watch(gui)
 
 local function make(className, parent, properties)
 	local instance = Instance.new(className)
@@ -114,7 +116,7 @@ function builders.Inventory(body)
 		ClipsDescendants = true,
 	})
 	local pages, current = {}, 1
-	for index, name in { "Pets", "Weapons" } do
+	for index, name in { "Pets", "Weapons", "Abilities" } do
 		pages[index] = make("Frame", holder, {
 			Name = name .. "Page",
 			Position = UDim2.fromScale(index - 1, 0),
@@ -136,7 +138,7 @@ function builders.Inventory(body)
 			end
 			current = index
 			for order, page in pages do
-				TweenService:Create(page, TweenInfo.new(0.35, Enum.EasingStyle.Quint), { Position = UDim2.fromScale(order - index, 0) }):Play()
+				TweenService:Create(page, TweenInfo.new(0.45, Enum.EasingStyle.Back), { Position = UDim2.fromScale(order - index, 0) }):Play()
 			end
 		end)
 	end
@@ -174,9 +176,10 @@ function builders.Shop(body)
 			panel.Name = "PetsSlot"
 		elseif column == 1 then
 			panel.Name = "WeaponsSlot"
+		else
+			panel.Name = "AbilitiesSlot"
 		end
 	end
-	text(body, "Coming soon", UDim2.fromOffset(150, 30), UDim2.fromOffset(425, 126), 20, CREAM)
 end
 
 local menus = {
@@ -202,7 +205,7 @@ local RIGHT = UDim2.fromScale(1.6, 0.52)
 local ORDER = { Inventory = 1, Trade = 2, Shop = 3 }
 
 local function slide(window, goal, direction, hide)
-	local tween = TweenService:Create(window, TweenInfo.new(0.35, Enum.EasingStyle.Quint, direction), { Position = goal })
+	local tween = TweenService:Create(window, TweenInfo.new(0.45, Enum.EasingStyle.Back, direction), { Position = goal })
 	if hide then
 		tween.Completed:Once(function(state)
 			if state == Enum.PlaybackState.Completed then
@@ -218,6 +221,13 @@ local function show(name)
 	opened = if previous == name then nil else name
 	if opened == "Inventory" then
 		gui:FindFirstChild("Dot", true).Visible = false
+	end
+	if opened then
+		for _, child in windows[opened]:GetChildren() do
+			if child:IsA("ImageLabel") or child:IsA("ImageButton") then
+				Motion.pop(child, 0.12)
+			end
+		end
 	end
 	local forward = previous and opened and ORDER[opened] > ORDER[previous]
 	if previous then
@@ -278,15 +288,8 @@ for order, menu in menus do
 		make("UICorner", dot, { CornerRadius = UDim.new(1, 0) })
 		make("UIStroke", dot, { Color = WHITE, Thickness = 2 })
 	end
-	local function grow(amount)
-		TweenService:Create(hover, TweenInfo.new(0.12), { Scale = amount }):Play()
-	end
-	button.MouseEnter:Connect(function()
-		grow(1.1)
-	end)
-	button.MouseLeave:Connect(function()
-		grow(1)
-	end)
+	hover.Scale = 0
+	Motion.tween(hover, { Scale = 1 }, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, order * 0.08))
 	button.Activated:Connect(function()
 		show(menu.name)
 	end)
@@ -300,6 +303,7 @@ for order, menu in menus do
 		Visible = false,
 		ZIndex = 2,
 	})
+	window:SetAttribute("Still", true)
 	theme("button", button)
 	theme("window", window)
 	scales[menu.name] = make("UIScale", window, {})

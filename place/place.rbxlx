@@ -1441,6 +1441,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Map = ReplicatedStorage:WaitForChild("Map")
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local Config = require(Map:WaitForChild("MapConfig"))
 
 while not ReplicatedStorage:GetAttribute("MapSeed") do
 	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
@@ -1620,8 +1621,22 @@ for _, model in trail:GetChildren() do
 	table.insert(queue, model)
 end
 
+local function nearest()
+	local camera = workspace.CurrentCamera
+	local z = if camera then camera.CFrame.Position.Z else 0
+	local best, closest = nil, math.huge
+	for order, model in queue do
+		local middle = ((model:GetAttribute("Index") or 0) + 0.5) * Config.ChunkLength
+		local distance = math.abs(middle - z)
+		if distance < closest then
+			best, closest = order, distance
+		end
+	end
+	return best and table.remove(queue, best)
+end
+
 while true do
-	local model = table.remove(queue, 1)
+	local model = nearest()
 	if model then
 		if model.Parent == trail then
 			build(model)
@@ -1920,6 +1935,7 @@ local UserInputService = game:GetService("UserInputService")
 local Map = ReplicatedStorage:WaitForChild("Map")
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local Slimes = ReplicatedStorage:WaitForChild("Slimes")
+local Events = require(Map:WaitForChild("BiomeEventConfig"))
 local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
 
@@ -1942,19 +1958,41 @@ folder.Parent = workspace
 local templates = {}
 local shardTemplate
 
-local ok, message = pcall(function()
-	for biome, kinds in SlimeKinds do
-		templates[biome] = {}
-		for index, kind in kinds do
+local function blob(color)
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = color
+	part.Size = Vector3.new(5.5, 3.6, 5.5)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = part
+	return part
+end
+
+for biome, kinds in SlimeKinds do
+	templates[biome] = {}
+	for index, kind in kinds do
+		local ok, result = pcall(function()
 			local rng = Random.new(index * 131)
 			local triangles = {}
 			addBody(triangles, rng, kind.color)
 			addFace(triangles, rng)
 			accessories[kind.accessory](triangles, rng, kind.accent)
-			templates[biome][index] = meshTemplate(triangles, true)
+			return (meshTemplate(triangles, true))
+		end)
+		if not ok then
+			warn("Slime mesh unavailable: " .. tostring(result))
 		end
+		templates[biome][index] = if ok then result else blob(kind.color)
 	end
+end
 
+local shardOk, shardResult = pcall(function()
 	local points = { Vector3.xAxis, -Vector3.xAxis, Vector3.yAxis, -Vector3.yAxis, Vector3.zAxis, -Vector3.zAxis }
 	local shard = {}
 	for _, x in { 1, 2 } do
@@ -1968,12 +2006,18 @@ local ok, message = pcall(function()
 			end
 		end
 	end
-	shardTemplate = meshTemplate(shard, false)
+	return (meshTemplate(shard, false))
 end)
+shardTemplate = if shardOk then shardResult else blob(WHITE)
 
-if not ok then
-	warn("Slime meshes unavailable: " .. tostring(message))
-	return
+local function petPart(kind, face, ghost)
+	local ok, result = pcall(function()
+		return (SlimeModel.pet(kind, face, ghost))
+	end)
+	if ok then
+		return result
+	end
+	return blob(if ghost then rgb(170, 170, 176) else kind.color)
 end
 
 local random = Random.new()
@@ -2142,7 +2186,7 @@ local function styleBar(gui, ghost)
 end
 
 local function setGhost(visual, ghost)
-	local part = SlimeModel.pet(visual.kind, visual.face, ghost)
+	local part = petPart(visual.kind, visual.face, ghost)
 	part.Transparency = if ghost then GHOST else 0
 	part.CFrame = visual.part.CFrame
 	part.Size = Vector3.zero
@@ -2163,7 +2207,6 @@ local floorParams = RaycastParams.new()
 floorParams.FilterType = Enum.RaycastFilterType.Include
 floorParams.FilterDescendantsInstances = { workspace:WaitForChild("Trail") }
 
--- A puddle of slime that lies flat on the ground, then shrinks away.
 local function puddle(position, color)
 	local hit = workspace:Raycast(position + UP * 6, -UP * 20, floorParams)
 	if not hit then
@@ -2180,7 +2223,6 @@ local function puddle(position, color)
 	part.Material = Enum.Material.SmoothPlastic
 	part.Color = color
 	part.Size = Vector3.new(0.12, 0.2, 0.2)
-	-- A cylinder's flat faces point along X, so turn X to the ground's normal.
 	local side = hit.Normal:Cross(Vector3.zAxis).Unit
 	part.CFrame = CFrame.fromMatrix(hit.Position + hit.Normal * 0.08, hit.Normal, side)
 	part.Parent = folder
@@ -2230,7 +2272,7 @@ local function add(slime)
 	end
 	local kind = SlimeKinds[biome][index]
 	local face = slime:GetAttribute("Face")
-	local part = if pet then SlimeModel.pet(kind, face, false) else template:Clone()
+	local part = if pet then petPart(kind, face, false) else template:Clone()
 	local size = part.Size
 	local scale = slime:GetAttribute("Scale")
 	local gui, fill = healthBar(part)
@@ -2244,6 +2286,8 @@ local function add(slime)
 
 	visuals[slime] = {
 		part = part,
+		tint = part.Color,
+		shown = 1,
 		stopFollowing = stopFollowing,
 		gui = gui,
 		fill = fill,
@@ -2310,7 +2354,9 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 		end
 	end
 	visual.health = health
-	visual.fill.Size = UDim2.fromScale(if visual.pet and dead then 1 else health / slime:GetAttribute("MaxHealth"), 1)
+	local target = if visual.pet and dead then 1 else health / slime:GetAttribute("MaxHealth")
+	visual.shown += (target - visual.shown) * (1 - math.exp(-12 * dt))
+	visual.fill.Size = UDim2.fromScale(visual.shown, 1)
 	visual.fill.Visible = health > 0 or (visual.pet and dead)
 
 	if visual.pet then
@@ -2355,6 +2401,33 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 		visual.part.CFrame = CFrame.lookAlong(position + UP * visual.baseSize.Y * 0.4, visual.facing)
 		return
 	end
+
+	if not visual.pet then
+		visual.part.Color = if slime:GetAttribute("Burning") then visual.tint:Lerp(BLACK, 0.32) else visual.tint
+	end
+
+	local slideStart = slime:GetAttribute("SlideStart")
+	if slideStart and now < slideStart + Events.SlideTime then
+		local from, to = slime:GetAttribute("SlideFrom"), slime:GetAttribute("To")
+		local t = math.max(now - slideStart, 0) / Events.SlideTime
+		local here = Events.slide(from, to, t)
+		local ahead = Events.slide(from, to, t + 0.05)
+		local grow = math.clamp((now - slideStart) / 0.3, 0, 1)
+		local size = visual.baseSize * grow
+		local downhill = (to - from) * Vector3.new(1, 0, 1)
+		if downhill.Magnitude > 0.1 then
+			visual.facing = downhill.Unit
+		end
+		local tilt = math.clamp(math.atan2(ahead.Y - here.Y, ((ahead - here) * Vector3.new(1, 0, 1)).Magnitude + 0.01), -0.9, 0)
+		visual.part.Size = size
+		visual.part.CFrame = CFrame.lookAlong(here + UP * (size.Y / 2), visual.facing) * CFrame.Angles(tilt, 0, math.sin(clock * 14 + visual.phase) * 0.12)
+		visual.gui.StudsOffsetWorldSpace = UP * (size.Y / 2 + 0.8)
+		visual.gui.Enabled = grow > 0.5
+		visual.born = 0
+		visual.landed = clock
+		return
+	end
+	visual.gui.Enabled = true
 
 	if airborne ~= visual.airborne then
 		visual.airborne = airborne
@@ -2641,18 +2714,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Map = ReplicatedStorage:WaitForChild("Map")
-local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local Config = require(Map:WaitForChild("MapConfig"))
+local Biomes = require(Map:WaitForChild("Biomes"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
-
-while not ReplicatedStorage:GetAttribute("MapSeed") do
-	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
-end
-
-local seed = ReplicatedStorage:GetAttribute("MapSeed")
 
 local rgb = Color3.fromRGB
 local WHITE = rgb(255, 255, 255)
-local HOLD = 3
+local HOLD = 2
+local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
 local WIDTH, HEIGHT = 420, 84
 local ICON = 104
 
@@ -2780,12 +2849,12 @@ local function announce(biome)
 	tint.Color = ColorSequence.new(WHITE, accent)
 
 	local camera = workspace.CurrentCamera
-	local width = if camera then camera.ViewportSize.X else 1280
-	scale.Scale = math.clamp(width / 900, 0.5, 1.15)
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	scale.Scale = math.clamp(math.min(viewport.X / 2100, viewport.Y / 1100), 0.3, 0.6)
 	banner.Position = UDim2.new(0.5, 0, 0, -220)
 	banner.Visible = true
 	TweenService:Create(banner, TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0, 8),
+		Position = UDim2.new(0.5, 0, 0, player.PlayerGui:GetAttribute("ProgressBottom") or 100),
 	}):Play()
 
 	task.delay(HOLD, function()
@@ -2804,23 +2873,18 @@ local function announce(biome)
 	end)
 end
 
-local current = nil
-
-task.spawn(function()
-	for biome in styles do
-		bake(biome)
-		task.wait()
-	end
-end)
+local seen = nil
 
 while true do
+	local saved = player:GetAttribute("SavedDistance")
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if root then
-		local biome = MapGenerator.biomeName(seed, root.Position.Z)
-		if biome ~= current then
-			current = biome
-			task.spawn(announce, biome)
+	if saved and root then
+		seen = seen or (if saved > 0 then saved // SEGMENT else -1)
+		local segment = math.floor(math.max(root.Position.Z, 0) / SEGMENT)
+		if segment > seen and segment < #Biomes.Order then
+			seen = segment
+			task.spawn(announce, Biomes.Order[segment + 1])
 		end
 	end
 	task.wait(0.2)
@@ -2853,6 +2917,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
 local BiomePalette = require(ReplicatedStorage.UI:WaitForChild("BiomePalette"))
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 
@@ -2868,6 +2933,7 @@ gui.Name = "Menus"
 gui.ResetOnSpawn = false
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = player:WaitForChild("PlayerGui")
+Motion.watch(gui)
 
 local function make(className, parent, properties)
 	local instance = Instance.new(className)
@@ -2963,7 +3029,7 @@ function builders.Inventory(body)
 		ClipsDescendants = true,
 	})
 	local pages, current = {}, 1
-	for index, name in { "Pets", "Weapons" } do
+	for index, name in { "Pets", "Weapons", "Abilities" } do
 		pages[index] = make("Frame", holder, {
 			Name = name .. "Page",
 			Position = UDim2.fromScale(index - 1, 0),
@@ -2985,7 +3051,7 @@ function builders.Inventory(body)
 			end
 			current = index
 			for order, page in pages do
-				TweenService:Create(page, TweenInfo.new(0.35, Enum.EasingStyle.Quint), { Position = UDim2.fromScale(order - index, 0) }):Play()
+				TweenService:Create(page, TweenInfo.new(0.45, Enum.EasingStyle.Back), { Position = UDim2.fromScale(order - index, 0) }):Play()
 			end
 		end)
 	end
@@ -3023,9 +3089,10 @@ function builders.Shop(body)
 			panel.Name = "PetsSlot"
 		elseif column == 1 then
 			panel.Name = "WeaponsSlot"
+		else
+			panel.Name = "AbilitiesSlot"
 		end
 	end
-	text(body, "Coming soon", UDim2.fromOffset(150, 30), UDim2.fromOffset(425, 126), 20, CREAM)
 end
 
 local menus = {
@@ -3051,7 +3118,7 @@ local RIGHT = UDim2.fromScale(1.6, 0.52)
 local ORDER = { Inventory = 1, Trade = 2, Shop = 3 }
 
 local function slide(window, goal, direction, hide)
-	local tween = TweenService:Create(window, TweenInfo.new(0.35, Enum.EasingStyle.Quint, direction), { Position = goal })
+	local tween = TweenService:Create(window, TweenInfo.new(0.45, Enum.EasingStyle.Back, direction), { Position = goal })
 	if hide then
 		tween.Completed:Once(function(state)
 			if state == Enum.PlaybackState.Completed then
@@ -3067,6 +3134,13 @@ local function show(name)
 	opened = if previous == name then nil else name
 	if opened == "Inventory" then
 		gui:FindFirstChild("Dot", true).Visible = false
+	end
+	if opened then
+		for _, child in windows[opened]:GetChildren() do
+			if child:IsA("ImageLabel") or child:IsA("ImageButton") then
+				Motion.pop(child, 0.12)
+			end
+		end
 	end
 	local forward = previous and opened and ORDER[opened] > ORDER[previous]
 	if previous then
@@ -3127,15 +3201,8 @@ for order, menu in menus do
 		make("UICorner", dot, { CornerRadius = UDim.new(1, 0) })
 		make("UIStroke", dot, { Color = WHITE, Thickness = 2 })
 	end
-	local function grow(amount)
-		TweenService:Create(hover, TweenInfo.new(0.12), { Scale = amount }):Play()
-	end
-	button.MouseEnter:Connect(function()
-		grow(1.1)
-	end)
-	button.MouseLeave:Connect(function()
-		grow(1)
-	end)
+	hover.Scale = 0
+	Motion.tween(hover, { Scale = 1 }, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, order * 0.08))
 	button.Activated:Connect(function()
 		show(menu.name)
 	end)
@@ -3149,6 +3216,7 @@ for order, menu in menus do
 		Visible = false,
 		ZIndex = 2,
 	})
+	window:SetAttribute("Still", true)
 	theme("button", button)
 	theme("window", window)
 	scales[menu.name] = make("UIScale", window, {})
@@ -3585,6 +3653,7 @@ local SlimeModel = require(Slimes:WaitForChild("SlimeModel"))
 local PetConfig = require(Slimes:WaitForChild("PetConfig"))
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
 local buy = ReplicatedStorage:WaitForChild("BuyPetJar")
 local equipRemote = ReplicatedStorage:WaitForChild("EquipPet")
 
@@ -3750,6 +3819,9 @@ local function reveal(pet, jarType)
 				popped = true
 				table.insert(labels, label(overlay, kind.name .. "  " .. pet.face, UDim2.fromScale(0.5, 0.72), UDim2.fromScale(0.8, 0.06)))
 				table.insert(labels, label(overlay, rarity.name, UDim2.fromScale(0.5, 0.79), UDim2.fromScale(0.6, 0.05), rarity.color))
+				for index, item in labels do
+					Motion.pop(item, (index - 1) * 0.12, 0.2)
+				end
 				task.spawn(function()
 					local ok, message = pcall(flyToInventory, kind, pet.face, anchor:PointToWorldSpace(UP * 2))
 					if not ok then
@@ -3779,7 +3851,10 @@ local function reveal(pet, jarType)
 
 	stage:ClearAllChildren()
 	for _, item in labels do
-		item:Destroy()
+		local leave = Motion.tween(Motion.scaleOf(item), { Scale = 0 }, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In))
+		leave.Completed:Once(function()
+			item:Destroy()
+		end)
 	end
 end
 
@@ -3793,6 +3868,7 @@ local function setupInventory()
 	local page = 0
 	local pager = make("TextButton", count, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
 
+	local bumped = nil
 	local function refresh()
 		local value = player:GetAttribute("PetInventory") or ""
 		local list = if value == "" then {} else string.split(value, ";")
@@ -3826,7 +3902,11 @@ local function setupInventory()
 				Color = if active then WHITE else PetConfig.Rarities[tonumber(data[4])].color,
 				Thickness = if active then 5 else 2,
 			})
+			if bumped == entry then
+				Motion.pop(button, 0, 0.8)
+			end
 			button.Activated:Connect(function()
+				bumped = entry
 				equipRemote:FireServer(entry)
 			end)
 		end
@@ -3835,6 +3915,9 @@ local function setupInventory()
 	pager.Activated:Connect(function()
 		page += 1
 		refresh()
+		for index = 1, 18 do
+			Motion.pop(menus:FindFirstChild("PetSlot" .. index, true), index * 0.015)
+		end
 	end)
 	player:GetAttributeChangedSignal("PetInventory"):Connect(refresh)
 	player:GetAttributeChangedSignal("Pet"):Connect(refresh)
@@ -3880,8 +3963,10 @@ local function buyJar(index, price)
 		end
 	else
 		price.Text = if sent then reason else "Try again"
+		Motion.pop(price)
 		task.wait(1.5)
 		price.Text = jarType.price .. " Coins"
+		Motion.pop(price)
 	end
 	revealing = false
 end
@@ -3990,6 +4075,7 @@ local function setupShop()
 		ZIndex = 5,
 	})
 	make("UICorner", panel, { CornerRadius = UDim.new(0, 12) })
+	panel:SetAttribute("Still", true)
 	local function shade()
 		panel.BackgroundColor3 = slot.ImageColor3:Lerp(Color3.new(0, 0, 0), 0.3)
 	end
@@ -4004,7 +4090,7 @@ local function setupShop()
 	})
 
 	local function slide(instance, goal, direction)
-		local tween = TweenService:Create(instance, TweenInfo.new(0.35, Enum.EasingStyle.Quint, direction or Enum.EasingDirection.Out), { Position = goal })
+		local tween = TweenService:Create(instance, TweenInfo.new(0.45, Enum.EasingStyle.Back, direction or Enum.EasingDirection.Out), { Position = goal })
 		tween:Play()
 		return tween
 	end
@@ -4017,6 +4103,13 @@ local function setupShop()
 			return
 		end
 		current = name
+		for _, child in pages[name]:GetChildren() do
+			if child:IsA("ScrollingFrame") then
+				Motion.stagger(child)
+			elseif child:IsA("GuiObject") then
+				Motion.pop(child, 0.1)
+			end
+		end
 		for key, page in pages do
 			slide(page, UDim2.fromScale(order[key] - order[name], 0))
 		end
@@ -4047,6 +4140,9 @@ local function setupShop()
 			panel.Visible = true
 		end
 		slide(panel, UDim2.fromScale(0, 0))
+		for index, child in pages.Jars:GetChildren() do
+			Motion.pop(child, 0.1 + index * 0.06)
+		end
 	end)
 
 	pcall(jar, preview, PetConfig.Rarities[3].color, PetConfig.Jars[1].lid)
@@ -4087,6 +4183,7 @@ local Config = require(Weapons:WaitForChild("WeaponConfig"))
 local WeaponModel = require(Weapons:WaitForChild("WeaponModel"))
 local Animations = require(Weapons:WaitForChild("WeaponAnimations"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
 local buy = ReplicatedStorage:WaitForChild("BuyWeapon")
 local equip = ReplicatedStorage:WaitForChild("EquipWeapon")
 
@@ -4215,6 +4312,7 @@ local function setupShop()
 		ZIndex = 5,
 	})
 	make("UICorner", panel, { CornerRadius = UDim.new(0, 12) })
+	panel:SetAttribute("Still", true)
 	local function shade()
 		panel.BackgroundColor3 = slot.ImageColor3:Lerp(Color3.new(0, 0, 0), 0.3)
 	end
@@ -4230,6 +4328,7 @@ local function setupShop()
 
 	local expanded = nil
 	local note = {}
+	local bumped = nil
 
 	local function showVariants()
 		clear(variants)
@@ -4245,7 +4344,11 @@ local function setupShop()
 			local button = box("TextButton", card, UDim2.new(0, 8, 1, -38), UDim2.new(1, -16, 0, 32),
 				if equipped then rgb(84, 170, 240) elseif set[weapon.key] then rgb(84, 70, 110) else rgb(78, 160, 80))
 			local text = label(button, note[weapon.key] or (if equipped then "Equipped" elseif set[weapon.key] then "Equip" else `{weapon.price} Coins`), 5, 22)
+			if bumped == weapon.key then
+				Motion.pop(card, 0, 0.85)
+			end
 			button.Activated:Connect(function()
+				bumped = weapon.key
 				if set[weapon.key] then
 					equip:FireServer(weapon.key)
 					return
@@ -4273,6 +4376,7 @@ local function setupShop()
 
 	local function expand(kind)
 		expanded = kind
+		bumped = nil
 		title.Text = if kind then kind.name else "Weapons"
 		types.Visible = not kind
 		variants.Visible = kind ~= nil
@@ -4280,6 +4384,10 @@ local function setupShop()
 			variants.CanvasPosition = Vector2.zero
 			showVariants()
 		end
+		local shown = if kind then variants else types
+		Motion.enter(shown, UDim2.fromOffset(if kind then 90 else -90, 0))
+		Motion.stagger(shown)
+		Motion.pop(title, 0, 0.7)
 	end
 
 	for order, kind in Config.Types do
@@ -4297,12 +4405,12 @@ local function setupShop()
 		if expanded then
 			expand(nil)
 		else
-			panel.Visible = false
+			Motion.close(panel)
 		end
 	end)
 	open.Activated:Connect(function()
 		expand(nil)
-		panel.Visible = true
+		Motion.open(panel)
 	end)
 	local function changed()
 		if expanded then
@@ -4322,6 +4430,7 @@ local function setupInventory()
 	local scroll = grid(page, UDim2.fromOffset(6, 0), UDim2.new(1, -12, 1, 0), UDim2.fromOffset(160, 170))
 	local empty = label(page, "No weapons yet. Buy one in the Shop.", 120, 26, rgb(255, 238, 208))
 
+	local bumped = nil
 	local function refresh()
 		clear(scroll)
 		local _, list = owned()
@@ -4337,7 +4446,11 @@ local function setupInventory()
 			preview(card, weapon, 26, 70)
 			stats(card, weapon, 98)
 			label(card, if equipped then "Equipped" else "Equip", 148, 18, GOLD)
+			if bumped == weapon.key then
+				Motion.pop(card, 0, 0.85)
+			end
 			card.Activated:Connect(function()
+				bumped = weapon.key
 				equip:FireServer(weapon.key)
 			end)
 		end
@@ -4347,7 +4460,6 @@ local function setupInventory()
 	refresh()
 end
 
--- Weapons are held directly, so there is no hotbar.
 task.spawn(function()
 	while not pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.Backpack, false) do
 		task.wait(0.5)
@@ -4405,20 +4517,18 @@ task.spawn(setupInventory)
           <string name="Source"><![CDATA[local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
 
 local rgb = Color3.fromRGB
 local ON = rgb(110, 230, 100)
 
 local player = Players.LocalPlayer
 local menus = player:WaitForChild("PlayerGui"):WaitForChild("Menus")
--- Living inside the coin counter keeps the button under it at every screen size.
 local counter = menus:WaitForChild("CoinCounter")
 
--- Turn off Roblox's own shift lock so the two don't fight.
 pcall(function()
 	player.DevEnableMouseLock = false
 end)
@@ -4446,7 +4556,6 @@ local function text(parent, value, size, position, textSize, color)
 	make("UIStroke", label, { Color = PolyArt.Ink, Thickness = math.max(textSize / 12, 1.5) })
 end
 
--- Same size, panel and seed as the Inventory, Trade and Shop buttons.
 local background = PolyArt.image(PolyArt.panel(88, 88, rgb(225, 225, 225), 20, 5))
 local button = make("ImageButton", counter, {
 	Name = "ShiftLock",
@@ -4478,20 +4587,10 @@ if UserInputService.KeyboardEnabled then
 	text(button, "Shift", UDim2.fromOffset(40, 20), UDim2.fromOffset(22, 14), 13, rgb(255, 238, 208))
 end
 
-local hover = make("UIScale", button, {})
-local function grow(amount)
-	TweenService:Create(hover, TweenInfo.new(0.12), { Scale = amount }):Play()
-end
-button.MouseEnter:Connect(function()
-	grow(1.1)
-end)
-button.MouseLeave:Connect(function()
-	grow(1)
-end)
+Motion.pop(button, 0.35, 0)
 
 local locked = false
 
--- The coin panel already follows the biome colors, so copy its tint. Green means on.
 local panel = counter:WaitForChild("Panel")
 local property = if background then "ImageColor3" else "BackgroundColor3"
 local function shade()
@@ -4515,7 +4614,7 @@ end
 
 local function toggle()
 	locked = not locked
-	shade()
+	Motion.tween(button, { [property] = if locked then ON else panel[property] }, TweenInfo.new(0.3, Enum.EasingStyle.Sine))
 	if not locked then
 		release()
 		local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -4526,7 +4625,6 @@ local function toggle()
 end
 
 button.Activated:Connect(toggle)
--- The mouse is held at the center while locked, so keyboards need Shift to get out.
 UserInputService.InputBegan:Connect(function(input)
 	if UserInputService:GetFocusedTextBox() then
 		return
@@ -4537,10 +4635,9 @@ UserInputService.InputBegan:Connect(function(input)
 end)
 
 local SHOULDER = Vector3.new(1.75, 0, 0)
-local amount = 0 -- 0 is unlocked, 1 is fully locked
+local amount = 0
 
 RunService:BindToRenderStep("ShiftLock", Enum.RenderPriority.Camera.Value + 1, function(dt)
-	-- Nothing to do once the camera has finished easing back.
 	if not locked and amount == 0 then
 		return
 	end
@@ -4570,7 +4667,6 @@ RunService:BindToRenderStep("ShiftLock", Enum.RenderPriority.Camera.Value + 1, f
 	humanoid.AutoRotate = humanoid.Sit
 	local look = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
 	if not humanoid.Sit and look.Magnitude > 0.01 then
-		-- Turn gently at first, then follow the camera exactly once locked in.
 		local follow = math.max(1 - math.exp(-14 * dt), amount ^ 12)
 		local goal = CFrame.lookAlong(root.Position, look.Unit)
 		root.CFrame = root.CFrame:Lerp(goal, math.min(follow, 1))
@@ -4742,8 +4838,1736 @@ end
           <UniqueId name="UniqueId">5ec44bc180899376cb1b2f5800000000</UniqueId>
         </Properties>
       </Item>
+      <Item class="LocalScript" referent="44">
+        <Properties>
+          <string name="Name">AbilityClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Abilities"):WaitForChild("AbilityConfig"))
+local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
+local Motion = require(ReplicatedStorage.UI:WaitForChild("Motion"))
+local buy = ReplicatedStorage:WaitForChild("BuyAbility")
+local assign = ReplicatedStorage:WaitForChild("SlotAbility")
+local use = ReplicatedStorage:WaitForChild("UseAbility")
+
+local rgb = Color3.fromRGB
+local WHITE = rgb(255, 255, 255)
+local CARD = rgb(58, 48, 74)
+local GOLD = rgb(255, 220, 80)
+local GREY = rgb(118, 118, 126)
+
+local player = Players.LocalPlayer
+local menus = player:WaitForChild("PlayerGui"):WaitForChild("Menus")
+
+local function make(className, parent, properties)
+	local instance = Instance.new(className)
+	for key, value in properties do
+		instance[key] = value
+	end
+	instance.Parent = parent
+	return instance
+end
+
+local function box(className, parent, position, size, color)
+	local instance = make(className, parent, { Position = position, Size = size, BackgroundColor3 = color, BorderSizePixel = 0 })
+	if instance:IsA("TextButton") then
+		instance.Text = ""
+	end
+	make("UICorner", instance, { CornerRadius = UDim.new(0, 10) })
+	return instance
+end
+
+local function label(parent, value, position, size, color)
+	local text = make("TextLabel", parent, {
+		BackgroundTransparency = 1,
+		Position = position,
+		Size = size,
+		FontFace = Font.new(PolyArt.Font),
+		Text = value,
+		TextScaled = true,
+		TextColor3 = color or WHITE,
+	})
+	make("UIStroke", text, { Color = PolyArt.Ink, Thickness = 1.5 })
+	return text
+end
+
+local images = {}
+for _, ability in Config.List do
+	images[ability.id] = PolyArt.image(PolyArt.icon(ability.id, 72))
+end
+
+local function icon(parent, id, position, size)
+	local view = make("ImageLabel", parent, { BackgroundTransparency = 1, Position = position, Size = size })
+	if id and images[id] then
+		view.ImageContent = Content.fromObject(images[id])
+	end
+	return view
+end
+
+local function grid(parent, position, size, cell)
+	local scroll = make("ScrollingFrame", parent, {
+		Position = position,
+		Size = size,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 8,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.fromOffset(0, 0),
+	})
+	make("UIGridLayout", scroll, { CellSize = cell, CellPadding = UDim2.fromOffset(7, 7), SortOrder = Enum.SortOrder.LayoutOrder })
+	make("UIPadding", scroll, { PaddingTop = UDim.new(0, 3), PaddingLeft = UDim.new(0, 3) })
+	return scroll
+end
+
+local function clear(scroll)
+	for _, child in scroll:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+end
+
+local function changed(callback)
+	player:GetAttributeChangedSignal("Abilities"):Connect(callback)
+	player:GetAttributeChangedSignal("Hotbar"):Connect(callback)
+	callback()
+end
+
+local function find(name)
+	local found = menus:FindFirstChild(name, true)
+	while not found do
+		task.wait(0.2)
+		found = menus:FindFirstChild(name, true)
+	end
+	return found
+end
+
+local function setupShop()
+	local slot = find("AbilitiesSlot")
+	local open = make("TextButton", slot, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
+	label(open, "Abilities", UDim2.fromOffset(4, 8), UDim2.new(1, -8, 0, 32))
+	icon(open, "Fire", UDim2.fromOffset(27, 60), UDim2.fromOffset(96, 96))
+	label(open, "Open", UDim2.fromOffset(4, 182), UDim2.new(1, -8, 0, 26), GOLD)
+
+	local panel = make("TextButton", slot.Parent, {
+		Size = UDim2.fromScale(1, 1),
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		Visible = false,
+		ZIndex = 5,
+	})
+	make("UICorner", panel, { CornerRadius = UDim.new(0, 12) })
+	panel:SetAttribute("Still", true)
+	local function shade()
+		panel.BackgroundColor3 = slot.ImageColor3:Lerp(Color3.new(0, 0, 0), 0.3)
+	end
+	slot:GetPropertyChangedSignal("ImageColor3"):Connect(shade)
+	shade()
+
+	label(panel, "Abilities", UDim2.fromOffset(110, 6), UDim2.new(1, -220, 0, 32))
+	local back = box("TextButton", panel, UDim2.new(1, -90, 0, 6), UDim2.fromOffset(82, 32), rgb(200, 84, 92))
+	label(back, "Back", UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 24))
+	local cards = grid(panel, UDim2.fromOffset(4, 44), UDim2.new(1, -8, 1, -48), UDim2.fromOffset(246, 130))
+
+	local note = {}
+	local bumped = nil
+	local refresh
+	function refresh()
+		clear(cards)
+		local levels = Config.levels(player)
+		for order, ability in Config.List do
+			local level = levels[ability.id] or 0
+			local maxed = level >= Config.MaxLevel
+			local card = box("Frame", cards, UDim2.new(), UDim2.new(), CARD)
+			card.LayoutOrder = order
+			icon(card, ability.id, UDim2.fromOffset(6, 8), UDim2.fromOffset(56, 56))
+			label(card, ability.name, UDim2.fromOffset(66, 6), UDim2.new(1, -72, 0, 24), ability.color:Lerp(WHITE, 0.3))
+			label(card, if level == 0 then "Not owned" else `Level {level} / {Config.MaxLevel}`, UDim2.fromOffset(66, 30), UDim2.new(1, -72, 0, 17), GOLD)
+			label(card, Config.describe(ability, math.max(level, 1)), UDim2.fromOffset(66, 49), UDim2.new(1, -72, 0, 17))
+			label(card, `Cooldown {ability.cooldown[math.max(level, 1)]}s`, UDim2.fromOffset(66, 68), UDim2.new(1, -72, 0, 15), rgb(130, 210, 255))
+			local color = if maxed then rgb(84, 70, 110) elseif level == 0 then rgb(78, 160, 80) else rgb(84, 140, 220)
+			local button = box("TextButton", card, UDim2.new(0, 8, 1, -40), UDim2.new(1, -16, 0, 32), color)
+			local action = if maxed then "Max Level" else `{if level == 0 then "Buy" else "Upgrade"}: {Config.cost(ability, level + 1)} Coins`
+			label(button, note[ability.id] or action, UDim2.fromOffset(4, 5), UDim2.new(1, -8, 0, 22))
+			if bumped == ability.id then
+				Motion.pop(card, 0, 0.88)
+			end
+			button.Activated:Connect(function()
+				if maxed or note[ability.id] then
+					return
+				end
+				bumped = ability.id
+				note[ability.id] = "..."
+				refresh()
+				local sent, bought, reason = pcall(buy.InvokeServer, buy, ability.id)
+				if not sent or not bought then
+					note[ability.id] = if sent then reason else "Try again"
+					refresh()
+					task.wait(1.5)
+				end
+				note[ability.id] = nil
+				refresh()
+			end)
+		end
+	end
+
+	back.Activated:Connect(function()
+		Motion.close(panel)
+	end)
+	open.Activated:Connect(function()
+		bumped = nil
+		Motion.open(panel)
+		Motion.stagger(cards)
+	end)
+	changed(refresh)
+end
+
+local function setupInventory()
+	local page = find("AbilitiesPage")
+	local scroll = grid(page, UDim2.fromOffset(6, 0), UDim2.new(1, -12, 1, 0), UDim2.fromOffset(160, 170))
+	local empty = label(page, "No abilities yet. Buy one in the Shop.", UDim2.fromOffset(4, 120), UDim2.new(1, -8, 0, 26), rgb(255, 238, 208))
+
+	local bumped = nil
+	changed(function()
+		clear(scroll)
+		local levels, slots = Config.levels(player), Config.slots(player)
+		empty.Visible = next(levels) == nil
+		for order, ability in Config.List do
+			local level = levels[ability.id]
+			if not level then
+				continue
+			end
+			local card = box("Frame", scroll, UDim2.new(), UDim2.new(), CARD)
+			card.LayoutOrder = order
+			label(card, ability.name, UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 20))
+			icon(card, ability.id, UDim2.fromOffset(48, 28), UDim2.fromOffset(64, 64))
+			label(card, `Level {level}`, UDim2.fromOffset(4, 96), UDim2.new(1, -8, 0, 17), GOLD)
+			label(card, Config.describe(ability, level), UDim2.fromOffset(4, 114), UDim2.new(1, -8, 0, 15))
+			if bumped == ability.id then
+				Motion.pop(card, 0, 0.85)
+			end
+			for index = 1, Config.SlotCount do
+				local equipped = slots[index] == ability.id
+				local button = box("TextButton", card, UDim2.fromOffset(6 + (index - 1) * 76, 134), UDim2.fromOffset(72, 30), if equipped then rgb(84, 170, 240) else rgb(84, 70, 110))
+				label(button, `Slot {index}`, UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 22))
+				button.Activated:Connect(function()
+					bumped = ability.id
+					assign:FireServer(ability.id, index)
+				end)
+			end
+		end
+	end)
+end
+
+local bar = make("Frame", menus, {
+	Name = "Hotbar",
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -14),
+	Size = UDim2.fromOffset(160, 74),
+})
+local barScale = make("UIScale", bar, {})
+bar.Position = UDim2.new(0.5, 0, 1, 110)
+Motion.tween(bar, { Position = UDim2.new(0.5, 0, 1, -14) }, TweenInfo.new(0.7, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, 0.4))
+
+local function fit()
+	local camera = workspace.CurrentCamera
+	if camera then
+		local viewport = camera.ViewportSize
+		barScale.Scale = math.clamp(math.min(viewport.X / 720, viewport.Y / 620), 0.65, 1.25)
+	end
+end
+if workspace.CurrentCamera then
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+end
+fit()
+
+local panelImage = PolyArt.image(PolyArt.panel(74, 74, rgb(225, 225, 225), 14, 23))
+local hotbar = {}
+
+local function cast(index)
+	local id = Config.slots(player)[index]
+	local ability = id and Config.get(id)
+	if not ability then
+		return
+	end
+	if not Config.levels(player)[id] then
+		local hint = hotbar[index].hint
+		hint.Visible = true
+		Motion.pop(hint, 0, 0)
+		task.delay(1.5, function()
+			local leave = Motion.tween(Motion.scaleOf(hint), { Scale = 0 }, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In))
+			leave.Completed:Once(function(state)
+				if state == Enum.PlaybackState.Completed then
+					hint.Visible = false
+				end
+			end)
+		end)
+		return
+	end
+	use:FireServer(index)
+end
+
+for index = 1, Config.SlotCount do
+	local button = make("ImageButton", bar, {
+		Position = UDim2.fromOffset((index - 1) * 86, 0),
+		Size = UDim2.fromOffset(74, 74),
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		BackgroundTransparency = 1,
+	})
+	if panelImage then
+		button.ImageContent = Content.fromObject(panelImage)
+	else
+		button.BackgroundTransparency = 0
+		make("UICorner", button, { CornerRadius = UDim.new(0, 10) })
+	end
+	local picture = icon(button, nil, UDim2.fromOffset(10, 8), UDim2.fromOffset(54, 54))
+	local cover = box("Frame", button, UDim2.new(0, 5, 1, -5), UDim2.new(1, -10, 0, 0), Color3.new(0, 0, 0))
+	cover.AnchorPoint = Vector2.new(0, 1)
+	cover.BackgroundTransparency = 0.45
+	local timer = label(button, "", UDim2.fromOffset(10, 20), UDim2.new(1, -20, 0, 32))
+	local price = label(button, "", UDim2.fromOffset(4, 50), UDim2.new(1, -8, 0, 18), GOLD)
+	local number = label(button, tostring(index), UDim2.fromOffset(6, 4), UDim2.fromOffset(16, 18), rgb(255, 238, 208))
+	number.Visible = UserInputService.KeyboardEnabled
+	local hint = label(button, "Buy it in the Shop (G)", UDim2.new(0.5, -90, 0, -28), UDim2.fromOffset(180, 22))
+	hint.Visible = false
+	hotbar[index] = { button = button, picture = picture, cover = cover, timer = timer, price = price, hint = hint }
+	button.Activated:Connect(function()
+		cast(index)
+	end)
+end
+
+local keys = {
+	[Enum.KeyCode.One] = 1,
+	[Enum.KeyCode.Two] = 2,
+	[Enum.KeyCode.ButtonX] = 1,
+	[Enum.KeyCode.ButtonY] = 2,
+}
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not processed and keys[input.KeyCode] then
+		cast(keys[input.KeyCode])
+	end
+end)
+
+local function updateHotbar(now)
+	local levels, slots = Config.levels(player), Config.slots(player)
+	for index, item in hotbar do
+		local ability = Config.get(slots[index])
+		local level = ability and levels[ability.id]
+		local image = ability and images[ability.id]
+		if item.shown ~= slots[index] then
+			item.shown = slots[index]
+			item.picture.ImageContent = if image then Content.fromObject(image) else Content.none
+			Motion.pop(item.picture, 0, 0.2)
+		end
+		local tint = if ability then WHITE else GREY
+		item.button.ImageColor3 = tint
+		if not panelImage then
+			item.button.BackgroundColor3 = tint
+		end
+		item.button.ImageTransparency = if ability then 0 else 0.35
+		item.picture.ImageTransparency = if level then 0 else 0.55
+		local left = if level then (player:GetAttribute("Cooldown_" .. ability.id) or 0) - now else 0
+		item.cover.Visible = left > 0
+		if left > 0 then
+			item.cover.Size = UDim2.new(1, -10, math.clamp(left / ability.cooldown[level], 0, 1), -10 * math.clamp(left / ability.cooldown[level], 0, 1))
+		elseif item.cooling then
+			Motion.pop(item.picture, 0, 1.4)
+		end
+		item.cooling = left > 0
+		local seconds = if left > 0 then tostring(math.ceil(left)) else ""
+		if item.timer.Text ~= seconds then
+			item.timer.Text = seconds
+			Motion.pop(item.timer, 0, 1.3)
+		end
+		item.price.Text = if ability and not level then `{ability.price} Coins` else ""
+	end
+end
+
+local folder = Instance.new("Folder")
+folder.Name = "AbilityEffects"
+folder.Parent = workspace
+
+local random = Random.new()
+local particles = {}
+local pool = {}
+local waves = {}
+local bubbles = {}
+local lights = {}
+local emitTimer = 0
+local FLAMES = { rgb(255, 232, 96), rgb(255, 166, 36), rgb(255, 104, 28), rgb(228, 54, 32) }
+local LEAVES = { rgb(170, 255, 150), rgb(96, 220, 110), rgb(230, 255, 190) }
+local STONES = { rgb(214, 186, 255), rgb(156, 112, 232), rgb(245, 238, 255) }
+local ROOT3 = math.sqrt(3)
+local TURNS = { CFrame.identity, CFrame.Angles(0, 0, math.pi / 3), CFrame.Angles(0, 0, -math.pi / 3) }
+
+local function effectPart(className, color, material, transparency)
+	local part = Instance.new(className)
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Color = color
+	part.Material = material
+	part.Transparency = transparency
+	part.Parent = folder
+	return part
+end
+
+local function spark(position, velocity, size, life, color, gravity)
+	if #particles >= 140 then
+		return
+	end
+	local parts = table.remove(pool)
+	if not parts then
+		parts = {}
+		for index = 1, 3 do
+			parts[index] = effectPart("Part", color, Enum.Material.Neon, 0)
+		end
+	end
+	for _, part in parts do
+		part.Color = color
+		part.Size = Vector3.zero
+		part.CFrame = CFrame.new(position)
+		part.Parent = folder
+	end
+	table.insert(particles, {
+		parts = parts,
+		position = position,
+		velocity = velocity,
+		size = size,
+		life = life,
+		gravity = gravity,
+		age = 0,
+		roll = random:NextNumber(0, math.pi),
+		spin = random:NextNumber(-5, 5),
+	})
+end
+
+local function flame(position, spread, size)
+	local offset = Vector3.new(random:NextNumber(-spread, spread), random:NextNumber(-spread, spread) * 0.5, random:NextNumber(-spread, spread))
+	spark(position + offset, Vector3.new(offset.X, random:NextNumber(2, 5), offset.Z), size * random:NextNumber(0.7, 1.3), random:NextNumber(0.3, 0.55), FLAMES[random:NextInteger(1, #FLAMES)], -4)
+end
+
+local function burst(position, count, speed, colors, size, gravity)
+	for index = 1, count do
+		local angle = index / count * math.pi * 2
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		spark(position + out * 1.5, out * speed * random:NextNumber(0.7, 1.2) + Vector3.yAxis * random:NextNumber(5, 11), size * random:NextNumber(0.7, 1.3), random:NextNumber(0.5, 0.9), colors[random:NextInteger(1, #colors)], gravity)
+	end
+end
+
+local function makeWave(position, radius, color, delay, turn)
+	local segments = {}
+	for index = 1, 18 do
+		segments[index] = {
+			outer = effectPart("WedgePart", color, Enum.Material.SmoothPlastic, 1),
+			inner = effectPart("WedgePart", color:Lerp(WHITE, 0.25), Enum.Material.SmoothPlastic, 1),
+			height = if index % 2 == 0 then random:NextNumber(0.16, 0.22) else random:NextNumber(0.08, 0.12),
+		}
+	end
+	table.insert(waves, { segments = segments, position = position, radius = radius, age = -delay, turn = turn })
+end
+
+local function updateWave(w, t)
+	local reach = w.radius * (1 - (1 - t) ^ 3)
+	local width = math.pi * 2 * reach * 0.9 / #w.segments * 1.08
+	for index, segment in w.segments do
+		local angle = index / #w.segments * math.pi * 2 + w.turn + t * 0.6
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local height = segment.height * w.radius * 0.6 * (1 - t)
+		local depth = reach * 0.13
+		local crest = w.position + out * reach * 0.87 + Vector3.yAxis * height / 2
+		local visible = if w.age < 0 then 1 else t * t
+		segment.outer.Size = Vector3.new(width, height, depth)
+		segment.outer.CFrame = CFrame.lookAlong(crest + out * depth / 2, out)
+		segment.outer.Transparency = visible
+		segment.inner.Size = Vector3.new(width * 0.9, height, depth)
+		segment.inner.CFrame = CFrame.lookAlong(crest - out * depth / 2, -out)
+		segment.inner.Transparency = visible
+	end
+end
+
+local faces = {}
+do
+	local upper, lower = {}, {}
+	for k = 0, 4 do
+		local a = k / 5 * math.pi * 2
+		local b = a + math.pi / 5
+		upper[k] = Vector3.new(math.cos(a) * 0.894, 0.447, math.sin(a) * 0.894)
+		lower[k] = Vector3.new(math.cos(b) * 0.894, -0.447, math.sin(b) * 0.894)
+	end
+	for k = 0, 4 do
+		local n = (k + 1) % 5
+		for _, face in { { Vector3.yAxis, upper[k], upper[n] }, { upper[k], lower[k], upper[n] }, { upper[n], lower[k], lower[n] }, { -Vector3.yAxis, lower[n], lower[k] } } do
+			table.insert(faces, face)
+		end
+	end
+end
+
+local function half(list, size, cframe)
+	table.insert(list, { size = size, cframe = cframe })
+end
+
+local shell = {}
+for _, face in faces do
+	local a, b, c = face[1], face[2], face[3]
+	local ab, ac, bc = b - a, c - a, c - b
+	local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
+	if abd > acd and abd > bcd then
+		c, a = a, c
+	elseif acd > bcd and acd > abd then
+		a, b = b, a
+	end
+	ab, ac, bc = b - a, c - a, c - b
+	local right = ac:Cross(ab).Unit
+	local up = bc:Cross(right).Unit
+	local back = bc.Unit
+	local height = math.abs(ab:Dot(up))
+	half(shell, Vector3.new(0, height, math.abs(ab:Dot(back))), CFrame.fromMatrix((a + b) / 2, right, up, back))
+	half(shell, Vector3.new(0, height, math.abs(ac:Dot(back))), CFrame.fromMatrix((a + c) / 2, -right, up, -back))
+end
+
+ReplicatedStorage:WaitForChild("AbilityEffect").OnClientEvent:Connect(function(kind, position, radius, caster)
+	if kind == "Heal" then
+		burst(position - Vector3.yAxis * 2, 24, 3, LEAVES, 0.55, -6)
+	elseif kind == "Shockwave" then
+		local ground = position - Vector3.yAxis * 2.4
+		burst(ground, 28, radius * 1.3, STONES, 0.8, 30)
+		for index, delay in { 0, 0.12 } do
+			makeWave(ground, radius, STONES[index], delay, index * 0.35)
+		end
+	end
+end)
+
+local function weaponEffects(character, now, emitting)
+	local lit = (character:GetAttribute("FireUntil") or 0) > now
+	local weapon = character:FindFirstChild("Weapon")
+	local grip = weapon and weapon.PrimaryPart
+	local light = lights[character]
+	if not lit or not grip then
+		if light then
+			light:Destroy()
+			lights[character] = nil
+		end
+		return
+	end
+	local ends = {}
+	for _, child in grip:GetChildren() do
+		if child:IsA("Attachment") then
+			table.insert(ends, child)
+		end
+	end
+	if #ends < 2 then
+		return
+	end
+	if not light or light.Parent ~= grip then
+		if light then
+			light:Destroy()
+		end
+		lights[character] = make("PointLight", grip, { Color = FLAMES[2], Range = 12, Brightness = 2 })
+	end
+	if emitting then
+		for _ = 1, 2 do
+			flame(ends[1].WorldPosition:Lerp(ends[2].WorldPosition, random:NextNumber()), 0.3, 0.32)
+		end
+	end
+end
+
+local function dropBubble(character)
+	for _, part in bubbles[character].parts do
+		part:Destroy()
+	end
+	bubbles[character] = nil
+end
+
+local function shieldEffect(character, now, dt)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local active = root and (character:GetAttribute("ShieldUntil") or 0) > now
+	local bubble = bubbles[character]
+	if not active and not bubble then
+		return
+	end
+	if not bubble then
+		bubble = { parts = {}, age = 0, leaving = 0 }
+		local color = Config.get("Shield").color
+		for index in shell do
+			bubble.parts[index] = effectPart("WedgePart", color, Enum.Material.SmoothPlastic, 0.72)
+		end
+		bubbles[character] = bubble
+	end
+	bubble.age += dt
+	bubble.leaving = if active then 0 else bubble.leaving + dt
+	if not root or bubble.leaving >= 0.3 then
+		dropBubble(character)
+		return
+	end
+	local grow = TweenService:GetValue(math.min(bubble.age / 0.45, 1), Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	local shrink = 1 - TweenService:GetValue(bubble.leaving / 0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	local scale = math.max((4.2 + 0.12 * math.sin(now * 5)) * grow * shrink, 0.05)
+	local center = CFrame.new(root.Position) * CFrame.Angles(0, now * 0.8, 0)
+	for index, part in bubble.parts do
+		local piece = shell[index]
+		part.Size = Vector3.new(0.05, piece.size.Y * scale, piece.size.Z * scale)
+		part.CFrame = center * (piece.cframe.Rotation + piece.cframe.Position * scale)
+	end
+end
+
+RunService.RenderStepped:Connect(function(dt)
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	updateHotbar(now)
+
+	emitTimer += dt
+	local emitting = emitTimer >= 0.05
+	if emitting then
+		emitTimer = 0
+	end
+
+	for _, other in Players:GetPlayers() do
+		if other.Character then
+			weaponEffects(other.Character, now, emitting)
+			shieldEffect(other.Character, now, dt)
+		end
+	end
+	for character in bubbles do
+		if not character.Parent then
+			dropBubble(character)
+		end
+	end
+	for character in lights do
+		if not character.Parent then
+			lights[character] = nil
+		end
+	end
+
+	local slimes = workspace:FindFirstChild("Slimes")
+	if emitting and slimes then
+		for _, slime in slimes:GetChildren() do
+			if slime:GetAttribute("Burning") and not slime:GetAttribute("Dead") then
+				local scale = slime:GetAttribute("Scale")
+				local position = SlimeMotion.sample(slime, now)
+				if (position - camera.CFrame.Position).Magnitude < 150 then
+					flame(position + Vector3.yAxis * 2.4 * scale, 2 * scale, 0.45)
+				end
+			end
+		end
+	end
+
+	for index = #particles, 1, -1 do
+		local p = particles[index]
+		p.age += dt
+		local t = p.age / p.life
+		if t >= 1 then
+			for _, part in p.parts do
+				part.Parent = nil
+			end
+			table.insert(pool, p.parts)
+			table.remove(particles, index)
+			continue
+		end
+		p.velocity -= Vector3.yAxis * p.gravity * dt
+		p.position += p.velocity * dt
+		local side = p.size / 2 * (1 - t * t)
+		local facing = CFrame.lookAt(p.position, camera.CFrame.Position) * CFrame.Angles(0, 0, p.roll + p.age * p.spin)
+		for turn, part in p.parts do
+			part.Size = Vector3.new(side, side * ROOT3, 0.05)
+			part.CFrame = facing * TURNS[turn]
+		end
+	end
+
+	for index = #waves, 1, -1 do
+		local w = waves[index]
+		w.age += dt
+		local t = math.clamp(w.age / 0.55, 0, 1)
+		if t >= 1 then
+			for _, segment in w.segments do
+				segment.outer:Destroy()
+				segment.inner:Destroy()
+			end
+			table.remove(waves, index)
+			continue
+		end
+		updateWave(w, t)
+	end
+end)
+
+task.spawn(setupShop)
+task.spawn(setupInventory)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">5dd428e6ad38227dcb1bd75800000002</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="45">
+        <Properties>
+          <string name="Name">BiomeDecorClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local Events = require(Map:WaitForChild("BiomeEventConfig"))
+local Kit = require(Map:WaitForChild("DecorKit"))
+
+local MAX_ZOOM = 30
+local rgb = Color3.fromRGB
+local UP = Vector3.new(0, 1, 0)
+local FLAT = Vector3.new(1, 0, 1)
+local TAU = math.pi * 2
+local NEON = Enum.Material.Neon
+
+local player = Players.LocalPlayer
+player.CameraMaxZoomDistance = MAX_ZOOM
+
+while not ReplicatedStorage:GetAttribute("MapSeed") do
+	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
+end
+local seed = ReplicatedStorage:GetAttribute("MapSeed")
+local trail = workspace:WaitForChild("Trail")
+local random = Random.new()
+
+local folder = Instance.new("Folder")
+folder.Name = "BiomeDecor"
+folder.Parent = workspace
+
+local params = RaycastParams.new()
+params.FilterType = Enum.RaycastFilterType.Include
+params.FilterDescendantsInstances = { trail }
+
+local function groundY(x, z)
+	local result = workspace:Raycast(Vector3.new(x, 200, z), Vector3.new(0, -240, 0), params)
+	if result and result.Instance:IsA("WedgePart") then
+		return result.Position.Y
+	end
+	return nil
+end
+
+local function pick(list)
+	return list[random:NextInteger(1, #list)]
+end
+
+local function number(low, high)
+	return random:NextNumber(low, high)
+end
+
+local function around(focus, reach)
+	return focus + Vector3.new(number(-reach, reach), 0, number(-reach, reach))
+end
+
+local function make(list)
+	return Kit.prop(list, folder)
+end
+
+local function back(t)
+	t = math.clamp(t, 0, 1) - 1
+	return 1 + t * t * (2.7 * t + 1.7)
+end
+
+local shake = 0
+local function rumble(amount)
+	shake = math.min(shake + amount, 0.45)
+end
+
+RunService:BindToRenderStep("BiomeShake", Enum.RenderPriority.Camera.Value + 2, function(dt)
+	local camera = workspace.CurrentCamera
+	if not camera or shake <= 0.002 then
+		shake = 0
+		return
+	end
+	local t = os.clock() * 28
+	camera.CFrame *= CFrame.new(math.noise(t, 1.3) * shake, math.noise(4.7, t) * shake, 0)
+	shake *= math.exp(-4 * dt)
+end)
+
+local sparks = {}
+
+local function spark(position, velocity, radius, life, color, gravity, material)
+	if #sparks >= 170 then
+		return
+	end
+	local list = {}
+	Kit.hexagon(list, radius, color, material or NEON)
+	table.insert(sparks, {
+		prop = make(list),
+		position = position,
+		velocity = velocity,
+		gravity = gravity,
+		life = life,
+		age = 0,
+		spin = number(-6, 6),
+	})
+end
+
+local function updateSparks(dt, eye)
+	for index = #sparks, 1, -1 do
+		local s = sparks[index]
+		s.age += dt
+		local t = s.age / s.life
+		if t >= 1 then
+			Kit.destroy(s.prop)
+			table.remove(sparks, index)
+			continue
+		end
+		s.velocity -= UP * s.gravity * dt
+		s.position += s.velocity * dt
+		Kit.place(s.prop, CFrame.lookAt(s.position, eye) * CFrame.Angles(0, 0, s.age * s.spin), 1 - t * t)
+	end
+end
+
+local function drifters(count, config)
+	local items = {}
+	for index = 1, count do
+		local list = {}
+		config.build(list)
+		items[index] = { prop = make(list), age = number(0, config.life), life = config.life * number(0.8, 1.2), phase = number(0, TAU) }
+	end
+	return { update = function(dt, focus, grow, clock)
+		for _, item in items do
+			item.age += dt
+			if not item.position or item.age > item.life or ((item.position - focus) * FLAT).Magnitude > config.reach * 1.5 then
+				item.age = if item.position then 0 else item.age % item.life
+				item.position = around(focus, config.reach) + UP * number(config.low, config.high)
+				item.velocity = Vector3.new(number(-1, 1) * config.wind, config.fall * number(0.7, 1.3), number(-1, 1) * config.wind)
+				item.position += item.velocity * item.age
+			else
+				item.position += item.velocity * dt
+			end
+			local sway = Vector3.new(math.sin(clock * 1.7 + item.phase), 0, math.cos(clock * 1.3 + item.phase)) * config.sway
+			local edge = math.clamp(math.min(item.age, item.life - item.age) / 0.8, 0, 1)
+			local turn = config.spin * clock + item.phase
+			Kit.place(item.prop, CFrame.new(item.position + sway) * CFrame.Angles(turn * 0.7, turn, math.sin(clock * 2 + item.phase) * 0.6), edge * grow)
+		end
+	end, destroy = function()
+		for _, item in items do
+			Kit.destroy(item.prop)
+		end
+	end }
+end
+
+local function leaves(colors, count)
+	return drifters(count, {
+		reach = 55, low = 10, high = 24, fall = -2.6, wind = 1.6, sway = 1.4, spin = 1.6, life = 8,
+		build = function(list)
+			local color = pick(colors)
+			Kit.triangle(list, Vector3.new(0, 0, -0.5), Vector3.new(0.32, 0, 0), Vector3.new(0, 0, 0.5), color)
+			Kit.triangle(list, Vector3.new(0, 0, -0.5), Vector3.new(-0.32, 0.08, 0), Vector3.new(0, 0, 0.5), color:Lerp(Color3.new(1, 1, 1), 0.18))
+		end,
+	})
+end
+
+local function motes(colors, count, rise)
+	return drifters(count, {
+		reach = 50, low = 1, high = 12, fall = rise, wind = 0.8, sway = 1.8, spin = 1, life = 7,
+		build = function(list)
+			Kit.hexagon(list, number(0.12, 0.26), pick(colors), NEON)
+		end,
+	})
+end
+
+local function fliers(count, config)
+	local items = {}
+	for index = 1, count do
+		local body, left, right = {}, {}, {}
+		local color = pick(config.colors)
+		local size = config.size
+		Kit.block(body, Vector3.new(0.18, 0.18, 0.9) * size, CFrame.identity, config.body)
+		for side, wing in { [-1] = left, [1] = right } do
+			Kit.triangle(wing, Vector3.new(0, 0, -0.45) * size, Vector3.new(side * config.span, 0, -config.sweep) * size, Vector3.new(0, 0, 0.4) * size, color, 0.06)
+		end
+		items[index] = { body = make(body), left = make(left), right = make(right), phase = number(0, TAU), radius = number(config.near, config.far), height = number(config.low, config.high) }
+	end
+	return { update = function(_, focus, grow, clock)
+		for _, item in items do
+			item.center = if item.center and ((item.center - focus) * FLAT).Magnitude < 70 then item.center:Lerp(focus, 0.006) else around(focus, 18)
+			local angle = clock * config.speed / item.radius + item.phase
+			local bob = math.sin(clock * 2.3 + item.phase) * config.bob
+			local position = item.center + Vector3.new(math.cos(angle) * item.radius, item.height + bob, math.sin(angle) * item.radius)
+			local ahead = Vector3.new(-math.sin(angle), 0, math.cos(angle))
+			local root = CFrame.lookAlong(position, ahead)
+			local flap = math.sin(clock * config.flap + item.phase) * config.angle
+			Kit.place(item.body, root, grow)
+			Kit.place(item.left, root * CFrame.Angles(0, 0, -flap), grow)
+			Kit.place(item.right, root * CFrame.Angles(0, 0, flap), grow)
+		end
+	end, destroy = function()
+		for _, item in items do
+			Kit.destroy(item.body)
+			Kit.destroy(item.left)
+			Kit.destroy(item.right)
+		end
+	end }
+end
+
+local function tumbleweeds(count)
+	local items = {}
+	for index = 1, count do
+		local list = {}
+		Kit.cage(list, 1.5, 0.12, rgb(178, 128, 66))
+		Kit.cage(list, 0.9, 0.1, rgb(146, 100, 54))
+		items[index] = { prop = make(list), age = number(0, 8), phase = number(0, TAU) }
+	end
+	return { update = function(dt, focus, grow, clock)
+		for _, item in items do
+			item.age += dt
+			if not item.position or item.age > 12 or ((item.position - focus) * FLAT).Magnitude > 75 then
+				item.age = 0
+				local side = if random:NextNumber() < 0.5 then -1 else 1
+				item.position = focus + Vector3.new(side * number(20, 45), 0, number(-30, 55))
+				item.velocity = Vector3.new(-side * number(6, 11), 0, number(-2, 2))
+				item.turn = CFrame.identity
+				item.y = groundY(item.position.X, item.position.Z) or 4
+			end
+			item.position += item.velocity * dt
+			local floor = groundY(item.position.X, item.position.Z) or item.y
+			item.y += (floor - item.y) * (1 - math.exp(-8 * dt))
+			item.turn = CFrame.fromAxisAngle(item.velocity:Cross(-UP).Unit, item.velocity.Magnitude / 1.5 * dt) * item.turn
+			local hop = math.abs(math.sin(clock * 3 + item.phase)) * 1.1
+			local scale = math.clamp(math.min(item.age, 12 - item.age) / 0.6, 0, 1) * grow
+			Kit.place(item.prop, CFrame.new(item.position.X, item.y + 1.4 * scale + hop, item.position.Z) * item.turn, scale)
+		end
+	end, destroy = function()
+		for _, item in items do
+			Kit.destroy(item.prop)
+		end
+	end }
+end
+
+local function lilyPads(count)
+	local items = {}
+	for index = 1, count do
+		local list = {}
+		local radius = number(1.6, 3)
+		local green = pick({ rgb(70, 156, 72), rgb(96, 176, 70), rgb(58, 134, 80) })
+		for k = 1, 8 do
+			local a, b = k / 9 * TAU, (k + 1) / 9 * TAU
+			Kit.triangle(list, Vector3.zero, Vector3.new(math.cos(a), 0, math.sin(a)) * radius, Vector3.new(math.cos(b), 0, math.sin(b)) * radius, if k % 2 == 0 then green else green:Lerp(Color3.new(1, 1, 1), 0.1), 0.18)
+		end
+		if random:NextNumber() < 0.45 then
+			for k = 0, 4 do
+				local a = k / 5 * TAU
+				local out = Vector3.new(math.cos(a), 0, math.sin(a))
+				local side = Vector3.new(-out.Z, 0, out.X) * 0.3
+				Kit.triangle(list, out * 0.1 + side + UP * 0.2, out * 0.1 - side + UP * 0.2, out * 0.9 + UP * 0.7, rgb(255, 160, 205), 0.08)
+			end
+			Kit.gem(list, UP * 0.4, 0.28, rgb(255, 220, 80))
+		end
+		items[index] = { prop = make(list), phase = number(0, TAU), radius = radius }
+	end
+	local nextSearch = 0
+	local function water(focus)
+		for _ = 1, 6 do
+			local point = around(focus, 60)
+			local y = groundY(point.X, point.Z)
+			if y and y < -0.8 then
+				return Vector3.new(point.X, 0.12, point.Z)
+			end
+		end
+		return nil
+	end
+	return { update = function(dt, focus, grow, clock)
+		for _, item in items do
+			if item.position and ((item.position - focus) * FLAT).Magnitude > 90 then
+				item.position = nil
+				Kit.place(item.prop, CFrame.new(0, -500, 0), 0)
+			end
+			if not item.position then
+				if clock < nextSearch then
+					continue
+				end
+				item.position = water(focus)
+				if not item.position then
+					nextSearch = clock + 0.25
+					continue
+				end
+				item.born = clock
+				item.velocity = Vector3.new(number(-1, 1), 0, number(-1, 1)) * 1.2
+			end
+			local following = item.position + item.velocity * dt
+			local depth = groundY(following.X + math.sign(item.velocity.X) * item.radius, following.Z + math.sign(item.velocity.Z) * item.radius)
+			if depth and depth > -0.2 then
+				item.velocity = -item.velocity
+			else
+				item.position = following
+			end
+			local bob = math.sin(clock * 1.8 + item.phase) * 0.1
+			Kit.place(item.prop, CFrame.new(item.position + UP * bob) * CFrame.Angles(0, item.phase + math.sin(clock * 0.4 + item.phase), 0), back((clock - item.born) / 0.5) * grow)
+		end
+	end, destroy = function()
+		for _, item in items do
+			Kit.destroy(item.prop)
+		end
+	end }
+end
+
+local function crabs(count)
+	local items = {}
+	for index = 1, count do
+		local list = {}
+		local red = rgb(240, 100, 70)
+		Kit.gem(list, UP * 0.55, 0.8, red, nil, 0.55)
+		for _, side in { -1, 1 } do
+			Kit.gem(list, Vector3.new(side * 0.8, 0.7, -0.75), 0.34, red:Lerp(Color3.new(1, 1, 1), 0.1))
+			Kit.block(list, Vector3.new(0.14, 0.45, 0.14), CFrame.new(side * 0.25, 1, -0.45), red)
+			Kit.block(list, Vector3.new(0.22, 0.22, 0.22), CFrame.new(side * 0.25, 1.3, -0.45), rgb(30, 28, 40))
+			for leg = -1, 1 do
+				Kit.block(list, Vector3.new(0.75, 0.14, 0.14), CFrame.new(side * 0.95, 0.3, leg * 0.35) * CFrame.Angles(0, 0, -side * 0.45), red:Lerp(Color3.new(0, 0, 0), 0.2))
+			end
+		end
+		items[index] = { prop = make(list), phase = number(0, TAU) }
+	end
+	return { update = function(dt, focus, grow, clock)
+		for _, item in items do
+			if not item.position or ((item.position - focus) * FLAT).Magnitude > 65 then
+				local point = around(focus, 40)
+				local y = groundY(point.X, point.Z)
+				if not y or y < 0.4 then
+					item.position = nil
+					Kit.place(item.prop, CFrame.new(0, -500, 0), 0)
+					continue
+				end
+				item.position = Vector3.new(point.X, y, point.Z)
+				item.born = clock
+				item.heading = number(0, TAU)
+			end
+			local moving = math.sin(clock * 0.9 + item.phase) > 0
+			if moving then
+				local step = Vector3.new(math.cos(item.heading), 0, math.sin(item.heading)) * 3.5 * dt
+				local point = item.position + step
+				local y = groundY(point.X, point.Z)
+				if y and y > 0.4 and math.abs(y - item.position.Y) < 1.5 then
+					item.position = Vector3.new(point.X, y, point.Z)
+				else
+					item.heading += math.pi
+				end
+			end
+			local waddle = if moving then math.sin(clock * 18) * 0.12 else math.sin(clock * 3 + item.phase) * 0.04
+			Kit.place(item.prop, CFrame.new(item.position) * CFrame.Angles(0, -item.heading, waddle), back((clock - item.born) / 0.5) * grow)
+		end
+	end, destroy = function()
+		for _, item in items do
+			Kit.destroy(item.prop)
+		end
+	end }
+end
+
+local function floaters(count, config)
+	local items = {}
+	for index = 1, count do
+		local list = {}
+		config.build(list, pick(config.colors))
+		items[index] = { prop = make(list), phase = number(0, TAU) }
+	end
+	return { update = function(_, focus, grow, clock)
+		for _, item in items do
+			if not item.position or ((item.position - focus) * FLAT).Magnitude > 85 then
+				local center = MapGenerator.trailAt(seed, focus.Z + number(-50, 75))
+				local side = if random:NextNumber() < 0.5 then -1 else 1
+				item.position = center + Vector3.new(side * number(14, 34), number(config.low, config.high), 0)
+				item.born = clock
+			end
+			local bob = math.sin(clock * config.speed + item.phase) * config.bob
+			Kit.place(item.prop, CFrame.new(item.position + UP * bob) * CFrame.Angles(0, clock * config.spin + item.phase, math.sin(clock + item.phase) * 0.1), back((clock - item.born) / 0.6) * grow)
+		end
+	end, destroy = function()
+		for _, item in items do
+			Kit.destroy(item.prop)
+		end
+	end }
+end
+
+local function volcanoes(segment)
+	local items = {}
+	for index, volcano in Events.volcanoes(segment) do
+		local list = {}
+		local rng = Random.new(segment * 10 + index)
+		local sides = 11
+		local rings = { { 42, 0 }, { 30, 30 }, { 20, 60 }, { 11, 90 } }
+		local points = {}
+		for r, ring in rings do
+			points[r] = {}
+			for k = 0, sides - 1 do
+				local angle = k / sides * TAU
+				local radius = ring[1] * volcano.scale * rng:NextNumber(0.88, 1.12)
+				points[r][k] = Vector3.new(math.cos(angle) * radius, ring[2] * volcano.scale, math.sin(angle) * radius)
+			end
+		end
+		for r = 1, #rings - 1 do
+			for k = 0, sides - 1 do
+				local n = (k + 1) % sides
+				local color = rgb(74, 54, 62):Lerp(rgb(118, 76, 74), rng:NextNumber())
+				Kit.quad(list, points[r][k], points[r][n], points[r + 1][n], points[r + 1][k], color, 1.4)
+			end
+		end
+		local center = UP * 86 * volcano.scale
+		for k = 0, sides - 1 do
+			Kit.triangle(list, center, points[#rings][k], points[#rings][(k + 1) % sides], if k % 2 == 0 then rgb(255, 122, 32) else rgb(255, 172, 50), 0.6, NEON)
+		end
+		for k = 0, sides - 1, 3 do
+			local a, b = points[4][k], points[4][(k + 1) % sides]
+			local low = points[2][k]:Lerp(points[2][(k + 1) % sides], 0.5)
+			local out = (low * FLAT).Unit * 1.2
+			Kit.triangle(list, a + out, b + out, low + out, rgb(255, 110, 36), 0.5, NEON)
+		end
+		items[index] = { prop = make(list), data = volcano, next = os.clock() + number(1, 3), born = os.clock() + (index - 1) * 0.25, placed = nil }
+	end
+	return { update = function(_, _, grow, clock)
+		for _, item in items do
+			local scale = back((clock - item.born) / 1.2) * grow
+			if item.placed ~= scale then
+				item.placed = scale
+				Kit.place(item.prop, CFrame.new(item.data.base), math.max(scale, 0))
+			end
+			if clock >= item.next and grow > 0.9 then
+				item.next = clock + number(2, 4)
+				rumble(number(0.12, 0.22))
+				for _ = 1, 26 do
+					spark(item.data.crater + Vector3.new(number(-6, 6), 0, number(-6, 6)), Vector3.new(number(-14, 14), number(18, 40), number(-14, 14)), number(1, 2.6), number(1.4, 2.6), pick({ rgb(255, 214, 70), rgb(255, 130, 32), rgb(232, 62, 36), rgb(90, 74, 80) }), 20)
+				end
+			end
+		end
+	end, destroy = function()
+		for _, item in items do
+			Kit.destroy(item.prop)
+		end
+	end }
+end
+
+local function ambience(biome, segment)
+	if biome == "Meadow" then
+		return { fliers(12, { colors = { rgb(255, 150, 190), rgb(255, 214, 60), rgb(120, 190, 255), rgb(255, 255, 255) }, body = rgb(60, 44, 70), size = 1, span = 0.8, sweep = 0.3, near = 4, far = 16, low = 2, high = 6, speed = 6, bob = 0.8, flap = 17, angle = 1 }) }
+	elseif biome == "Beach" then
+		return { crabs(7), fliers(5, { colors = { rgb(250, 250, 255) }, body = rgb(230, 232, 240), size = 2.2, span = 1.5, sweep = 0, near = 18, far = 36, low = 18, high = 26, speed = 12, bob = 1.5, flap = 5, angle = 0.45 }) }
+	elseif biome == "Forest" then
+		return { motes({ rgb(214, 255, 110), rgb(255, 240, 130) }, 30, 0.2), leaves({ rgb(70, 184, 76), rgb(120, 204, 70) }, 24) }
+	elseif biome == "Peaks" then
+		return { fliers(4, { colors = { rgb(146, 96, 62) }, body = rgb(246, 242, 232), size = 3, span = 1.8, sweep = -0.1, near = 26, far = 46, low = 24, high = 36, speed = 14, bob = 2, flap = 3, angle = 0.35 }), motes({ rgb(210, 250, 255) }, 22, 0.6) }
+	elseif biome == "Autumn" then
+		return { leaves({ rgb(244, 128, 40), rgb(226, 66, 52), rgb(250, 188, 56) }, 60) }
+	elseif biome == "Snowfield" then
+		return { drifters(70, {
+			reach = 50, low = 12, high = 26, fall = -3.5, wind = 1.2, sway = 0.9, spin = 0.8, life = 7,
+			build = function(list)
+				Kit.hexagon(list, number(0.14, 0.26), rgb(250, 253, 255))
+			end,
+		}) }
+	elseif biome == "Desert" then
+		return { tumbleweeds(6), fliers(3, { colors = { rgb(84, 60, 56) }, body = rgb(70, 50, 48), size = 2.5, span = 1.7, sweep = -0.1, near = 20, far = 34, low = 26, high = 34, speed = 9, bob = 1.2, flap = 2.5, angle = 0.3 }) }
+	elseif biome == "Swamp" then
+		return { lilyPads(22), motes({ rgb(190, 255, 90), rgb(120, 240, 150) }, 26, 0.3) }
+	elseif biome == "CherryBlossom" then
+		return { leaves({ rgb(255, 166, 204), rgb(255, 208, 228), rgb(255, 130, 180) }, 65) }
+	elseif biome == "Volcano" then
+		return { volcanoes(segment), motes({ rgb(255, 150, 40), rgb(255, 90, 30) }, 35, 2.4) }
+	elseif biome == "CrystalCaves" then
+		return { floaters(12, {
+			colors = { rgb(120, 244, 232), rgb(186, 130, 255), rgb(255, 130, 220) }, low = 5, high = 14, speed = 1.2, bob = 1.2, spin = 0.6,
+			build = function(list, color)
+				local ring = { Vector3.new(1, 0, 0), Vector3.new(0, 0, 1), Vector3.new(-1, 0, 0), Vector3.new(0, 0, -1) }
+				for k, point in ring do
+					local after = ring[k % 4 + 1]
+					Kit.triangle(list, point, after, UP * 2.2, color:Lerp(Color3.new(1, 1, 1), k * 0.08), 0.1, NEON)
+					Kit.triangle(list, point, after, -UP * 2.2, color:Lerp(Color3.new(0, 0, 0), k * 0.07))
+				end
+			end,
+		}), motes({ rgb(150, 250, 240), rgb(210, 170, 255) }, 26, 0.4) }
+	elseif biome == "MushroomGrove" then
+		return { motes({ rgb(130, 255, 214), rgb(214, 140, 255), rgb(255, 140, 210) }, 50, 1.3), floaters(8, {
+			colors = { rgb(226, 70, 100), rgb(170, 96, 222), rgb(70, 190, 200) }, low = 6, high = 13, speed = 1, bob = 1.6, spin = 0.3,
+			build = function(list, color)
+				Kit.cone(list, Vector3.zero, 1.8, 1.2, 8, color, 0.1)
+				for k = 0, 3 do
+					local a = k / 4 * TAU
+					Kit.block(list, Vector3.new(0.14, 1.6, 0.14), CFrame.new(math.cos(a) * 0.7, -0.8, math.sin(a) * 0.7), rgb(236, 226, 208), NEON)
+				end
+			end,
+		}) }
+	elseif biome == "CandyLand" then
+		return { floaters(12, {
+			colors = { rgb(255, 90, 130), rgb(110, 190, 255), rgb(255, 206, 70), rgb(130, 222, 120) }, low = 7, high = 16, speed = 1.3, bob = 1.1, spin = 0.4,
+			build = function(list, color)
+				Kit.gem(list, Vector3.zero, 1.5, color, nil, 1.2)
+				Kit.block(list, Vector3.new(0.07, 3.4, 0.07), CFrame.new(0, -3.4, 0), rgb(255, 250, 244))
+			end,
+		}), motes({ rgb(255, 255, 255), rgb(255, 190, 230), rgb(190, 230, 255) }, 24, 0.7) }
+	end
+	return {}
+end
+
+local scenes = {}
+local current = nil
+
+local function leave(scene)
+	scene.leaving = true
+end
+
+local pools = {}
+
+local function lavaBall()
+	local list = {}
+	Kit.gem(list, Vector3.zero, 1.9, rgb(255, 124, 32), NEON)
+	return make(list)
+end
+
+local function lavaMark(target)
+	local list = {}
+	local radius = Events.LavaRadius
+	local rim = {}
+	for k = 0, 11 do
+		local angle = k / 12 * TAU
+		local reach = radius * (if k % 2 == 0 then number(0.95, 1.15) else number(0.65, 0.85))
+		local x, z = target.X + math.cos(angle) * reach, target.Z + math.sin(angle) * reach
+		local y = groundY(x, z) or target.Y
+		rim[k] = Vector3.new(x, math.clamp(y, target.Y - 1.5, target.Y + 1.5) + 0.2, z) - target
+	end
+	for k = 0, 11 do
+		Kit.triangle(list, UP * 0.3, rim[k], rim[(k + 1) % 12], if k % 2 == 0 then rgb(255, 130, 28) else rgb(255, 166, 40), 0.25, NEON)
+	end
+	return make(list)
+end
+
+ReplicatedStorage:WaitForChild("Eruption").OnClientEvent:Connect(function(source, target)
+	if current ~= "Volcano" then
+		return
+	end
+	local warning = {}
+	Kit.hexagon(warning, Events.LavaRadius * 0.8, rgb(232, 62, 36), NEON)
+	local shadow = make(warning)
+	Kit.fade(shadow, 0.55)
+	table.insert(pools, { source = source, target = target, ball = lavaBall(), warning = shadow, age = 0 })
+	rumble(0.25)
+end)
+
+local function updateLava(dt)
+	for index = #pools, 1, -1 do
+		local pool = pools[index]
+		pool.age += dt
+		local flight = pool.age / Events.EruptionFlight
+		if current ~= "Volcano" then
+			pool.age = math.huge
+		end
+		if flight < 1 and current == "Volcano" then
+			local position = pool.source:Lerp(pool.target, flight) + UP * math.sin(flight * math.pi) * 45
+			Kit.place(pool.ball, CFrame.new(position) * CFrame.Angles(pool.age * 5, pool.age * 3, 0), 1)
+			Kit.place(pool.warning, CFrame.new(pool.target + UP * 0.35) * CFrame.Angles(-math.pi / 2, 0, pool.age * 2), back(flight))
+			if random:NextNumber() < dt * 30 then
+				spark(position, Vector3.new(number(-3, 3), number(0, 4), number(-3, 3)), number(0.4, 0.9), 0.6, pick({ rgb(255, 214, 70), rgb(255, 130, 32) }), 8)
+			end
+			continue
+		end
+		local after = pool.age - Events.EruptionFlight
+		local shrinkStart = Events.LavaCool
+		if after >= shrinkStart + Events.LavaShrink then
+			if pool.ball then
+				Kit.destroy(pool.ball)
+				Kit.destroy(pool.warning)
+			end
+			if pool.puddle then
+				Kit.destroy(pool.puddle)
+			end
+			table.remove(pools, index)
+			continue
+		end
+		if not pool.puddle then
+			Kit.destroy(pool.ball)
+			Kit.destroy(pool.warning)
+			pool.ball = nil
+			pool.puddle = lavaMark(pool.target)
+			rumble(0.35)
+			for _ = 1, 24 do
+				spark(pool.target + UP, Vector3.new(number(-14, 14), number(8, 22), number(-14, 14)), number(0.35, 0.9), number(0.6, 1.1), pick({ rgb(255, 214, 70), rgb(255, 130, 32), rgb(232, 62, 36) }), 40)
+			end
+		end
+		local cooling = math.clamp(after / Events.LavaCool, 0, 1)
+		Kit.tint(pool.puddle, rgb(255, 146, 32):Lerp(rgb(62, 34, 36), cooling))
+		if cooling > 0.7 then
+			for _, part in pool.puddle.parts do
+				part.Material = Enum.Material.SmoothPlastic
+			end
+		end
+		local shrink = math.clamp((after - shrinkStart) / Events.LavaShrink, 0, 1)
+		local scale = back(after / 0.35) * (1 - shrink * shrink)
+		if pool.scale ~= scale then
+			pool.scale = scale
+			Kit.place(pool.puddle, CFrame.new(pool.target), math.max(scale, 0))
+		end
+	end
+end
+
+local slides = {}
+
+local function snowSlide(from, to, start)
+	local segments = {}
+	local count = 7
+	local side = ((to - from) * FLAT).Unit:Cross(UP)
+	local function section(t)
+		local middle = Events.slide(from, to, t) - UP * 0.1
+		local width = 2.6 + t * 1.6
+		local floor = to.Y - 2.5
+		return {
+			Vector3.new(middle.X, floor, middle.Z) - side * (width + 2.5),
+			middle - side * width + UP * 1.1,
+			middle - side * width * 0.45,
+			middle + side * width * 0.45,
+			middle + side * width + UP * 1.1,
+			Vector3.new(middle.X, floor, middle.Z) + side * (width + 2.5),
+		}
+	end
+	local colors = { rgb(214, 232, 250), rgb(246, 251, 255), rgb(228, 242, 255), rgb(246, 251, 255), rgb(206, 224, 246) }
+	local previous = section(0)
+	for index = 1, count do
+		local following = section((index / count) ^ (1 / 1.5))
+		local middle = (previous[3] + following[4]) / 2
+		local list = {}
+		for k = 1, 5 do
+			Kit.quad(list, previous[k] - middle, previous[k + 1] - middle, following[k + 1] - middle, following[k] - middle, colors[k], 0.3)
+		end
+		segments[index] = { prop = make(list), middle = middle, scale = nil }
+		previous = following
+	end
+	local boulders = {}
+	for index = 1, 6 do
+		local list = {}
+		Kit.gem(list, Vector3.zero, number(0.5, 1), rgb(240, 248, 255))
+		boulders[index] = { prop = make(list), lead = number(0.02, 0.25), offset = number(-2.4, 2.4) }
+	end
+	table.insert(slides, { from = from, to = to, start = start, segments = segments, boulders = boulders, side = side })
+end
+
+local function updateSlides(now)
+	for index = #slides, 1, -1 do
+		local slide = slides[index]
+		local age = now - (slide.start - Events.SlideDelay)
+		local moving = now - slide.start
+		local melt = math.clamp((moving - Events.SlideTime - 1) / 0.9, 0, 1)
+		if melt >= 1 then
+			for _, segment in slide.segments do
+				Kit.destroy(segment.prop)
+			end
+			for _, boulder in slide.boulders do
+				Kit.destroy(boulder.prop)
+			end
+			table.remove(slides, index)
+			continue
+		end
+		for order, segment in slide.segments do
+			local scale = math.max(back((age - (order - 1) * 0.06) / 0.35), 0) * (1 - melt * melt * 0.5)
+			local key = scale + melt * 10
+			if segment.key ~= key then
+				segment.key = key
+				Kit.place(segment.prop, CFrame.new(segment.middle - UP * melt * melt * 9), scale)
+			end
+		end
+		for _, boulder in slide.boulders do
+			local t = math.clamp(moving / Events.SlideTime + boulder.lead, 0, 1)
+			local position = Events.slide(slide.from, slide.to, t) + slide.side * boulder.offset * (0.5 + t)
+			local scale = if moving < 0 then 0 else math.clamp((1.25 - moving / Events.SlideTime) * 2.5, 0, 1)
+			Kit.place(boulder.prop, CFrame.new(position + UP * (0.6 + math.abs(math.sin(t * 22 + boulder.offset)) * 0.8 * (1 - t))) * CFrame.Angles(t * 14, t * 9, 0), scale)
+		end
+		if moving > 0 and moving < Events.SlideTime and random:NextNumber() < 0.5 then
+			local position = Events.slide(slide.from, slide.to, moving / Events.SlideTime)
+			spark(position + UP * 0.5, Vector3.new(number(-5, 5), number(3, 9), number(-5, 5)), number(0.25, 0.6), number(0.4, 0.8), rgb(248, 252, 255), 22, Enum.Material.SmoothPlastic)
+		end
+	end
+end
+
+local function watchSlime(slime)
+	task.defer(function()
+		local start, from, to = slime:GetAttribute("SlideStart"), slime:GetAttribute("SlideFrom"), slime:GetAttribute("To")
+		if start and from and to and workspace:GetServerTimeNow() < start + Events.SlideTime * 0.5 then
+			snowSlide(from, to, start)
+		end
+	end)
+end
+
+task.spawn(function()
+	local slimes = workspace:WaitForChild("Slimes")
+	slimes.ChildAdded:Connect(watchSlime)
+	for _, slime in slimes:GetChildren() do
+		watchSlime(slime)
+	end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+	local camera = workspace.CurrentCamera
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not camera or not root then
+		return
+	end
+	local position = root.Position
+	local clock = os.clock()
+	local biome = MapGenerator.biomeName(seed, position.Z)
+	local segment = math.floor(math.max(position.Z, 0) / Events.SegmentLength)
+
+	if biome ~= current then
+		current = biome
+		for _, scene in scenes do
+			leave(scene)
+		end
+		table.insert(scenes, { grow = 0, leaving = false, groups = ambience(biome, segment) })
+	end
+
+	for index = #scenes, 1, -1 do
+		local scene = scenes[index]
+		scene.grow = math.clamp(scene.grow + (if scene.leaving then -dt / 0.6 else dt / 0.8), 0, 1)
+		if scene.leaving and scene.grow <= 0 then
+			for _, part in scene.groups do
+				if part.destroy then
+					part.destroy()
+				end
+			end
+			table.remove(scenes, index)
+			continue
+		end
+		for _, part in scene.groups do
+			part.update(dt, position, scene.grow, clock)
+		end
+	end
+
+	updateLava(dt)
+	updateSlides(workspace:GetServerTimeNow())
+	updateSparks(dt, camera.CFrame.Position)
+end)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">6b53f71e928440cacb1bdedf00000000</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="46">
+        <Properties>
+          <string name="Name">ProgressClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local Config = require(Map:WaitForChild("MapConfig"))
+local Biomes = require(Map:WaitForChild("Biomes"))
+local UI = ReplicatedStorage:WaitForChild("UI")
+local PolyArt = require(UI:WaitForChild("PolyArt"))
+local styles = require(UI:WaitForChild("BiomePalette"))
+
+local rgb = Color3.fromRGB
+local WHITE = rgb(255, 255, 255)
+local INK = PolyArt.Ink
+
+local ORDER = Biomes.Order
+local COUNT = #ORDER
+local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
+local WIDTH, HEIGHT = 660, 66
+local EDGE = 12
+local TRACK = WIDTH - EDGE * 2
+local SLOT = TRACK / COUNT
+local ICON = 44
+local SMOOTH = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local POP = TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "BiomeProgress"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = -2
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+local function make(className, parent, properties)
+	local instance = Instance.new(className)
+	for key, value in properties do
+		instance[key] = value
+	end
+	instance.Parent = parent
+	return instance
+end
+
+local function round(instance, radius)
+	make("UICorner", instance, { CornerRadius = UDim.new(0, radius) })
+	return instance
+end
+
+local holder = make("Frame", gui, {
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 4),
+	Size = UDim2.fromOffset(WIDTH, HEIGHT),
+})
+local holderScale = make("UIScale", holder, {})
+
+local panelImage = PolyArt.image(PolyArt.panel(WIDTH, HEIGHT, rgb(225, 225, 225), 18, 61))
+local panel = make(if panelImage then "ImageLabel" else "Frame", holder, {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = if panelImage then 1 else 0,
+	BackgroundColor3 = rgb(225, 225, 225),
+	BorderSizePixel = 0,
+})
+if panelImage then
+	panel.ImageContent = Content.fromObject(panelImage)
+else
+	round(panel, 12)
+end
+
+local track = round(make("Frame", holder, {
+	Position = UDim2.fromOffset(EDGE, 9),
+	Size = UDim2.fromOffset(TRACK, HEIGHT - 18),
+	BackgroundColor3 = INK,
+	BackgroundTransparency = 0.6,
+	BorderSizePixel = 0,
+	ZIndex = 2,
+}), 10)
+
+local fill = round(make("Frame", track, {
+	Size = UDim2.fromScale(0, 1),
+	BackgroundColor3 = WHITE,
+	BackgroundTransparency = 0.65,
+	BorderSizePixel = 0,
+}), 10)
+
+local function greyed(canvas)
+	local result = PolyArt.canvas(canvas.width, canvas.height)
+	local pixels = result.pixels
+	buffer.copy(pixels, 0, canvas.pixels)
+	for offset = 0, buffer.len(pixels) - 4, 4 do
+		local light = buffer.readu8(pixels, offset) * 0.3
+			+ buffer.readu8(pixels, offset + 1) * 0.59
+			+ buffer.readu8(pixels, offset + 2) * 0.11
+		local value = math.floor(70 + light * 0.4)
+		buffer.writeu8(pixels, offset, value)
+		buffer.writeu8(pixels, offset + 1, value)
+		buffer.writeu8(pixels, offset + 2, value)
+	end
+	return result
+end
+
+local slots = {}
+
+for index, biome in ORDER do
+	local image = PolyArt.image(PolyArt.canvas(ICON, ICON))
+	local icon = make(if image then "ImageLabel" else "Frame", holder, {
+		Name = biome,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(EDGE + (index - 0.5) * SLOT, HEIGHT / 2),
+		Size = UDim2.fromOffset(ICON, ICON),
+		BackgroundTransparency = if image then 1 else 0,
+		BackgroundColor3 = rgb(110, 110, 110),
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	})
+	if image then
+		icon.ImageContent = Content.fromObject(image)
+	else
+		round(icon, ICON // 2)
+	end
+	slots[index] = { icon = icon, image = image, scale = make("UIScale", icon, {}), art = nil, unlocked = nil }
+end
+
+local tag = round(make("Frame", holder, {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.fromOffset(EDGE + SLOT / 2, HEIGHT - 4),
+	Size = UDim2.fromOffset(132, 24),
+	BorderSizePixel = 0,
+	Visible = false,
+	ZIndex = 4,
+}), 10)
+make("UIStroke", tag, { Color = INK, Thickness = 2.5 })
+local caption = make("TextLabel", tag, {
+	BackgroundTransparency = 1,
+	Size = UDim2.fromScale(1, 1),
+	FontFace = Font.new(PolyArt.Font),
+	TextSize = 16,
+	TextColor3 = WHITE,
+	ZIndex = 5,
+})
+make("UIStroke", caption, { Color = INK, Thickness = 1.5 })
+local tagScale = make("UIScale", tag, {})
+
+local function tagPosition(index)
+	local half = 66 * tagScale.Scale
+	local x = math.clamp(EDGE + (index - 0.5) * SLOT, half, WIDTH - half)
+	return UDim2.fromOffset(x, HEIGHT - 4)
+end
+
+local function paint(index)
+	local slot = slots[index]
+	local unlocked = slot.unlocked
+	if slot.image then
+		if slot.art then
+			PolyArt.write(slot.image, if unlocked then slot.art.color else slot.art.grey)
+		end
+		slot.icon.ImageTransparency = if unlocked then 0 else 0.15
+	else
+		slot.icon.BackgroundColor3 = if unlocked then styles[ORDER[index]][2] else rgb(110, 110, 110)
+	end
+end
+
+local function unlock(furthest)
+	for index, slot in slots do
+		local unlocked = (index - 1) * SEGMENT <= furthest
+		if slot.unlocked ~= unlocked then
+			local fresh = slot.unlocked == false
+			slot.unlocked = unlocked
+			paint(index)
+			if fresh then
+				slot.scale.Scale = 1.7
+				TweenService:Create(slot.scale, POP, { Scale = 1 }):Play()
+			end
+		end
+	end
+end
+
+local current = nil
+
+local function select(index)
+	if current == index then
+		return
+	end
+	if current then
+		TweenService:Create(slots[current].scale, SMOOTH, { Scale = 1 }):Play()
+	end
+	current = index
+	TweenService:Create(slots[index].scale, POP, { Scale = 1.22 }):Play()
+
+	local style = styles[ORDER[index]]
+	caption.Text = style[1]
+	tag.BackgroundColor3 = style[2]
+	local goal = tagPosition(index)
+	if tag.Visible then
+		TweenService:Create(tag, SMOOTH, { Position = goal }):Play()
+	else
+		tag.Position = goal
+		tag.Visible = true
+	end
+
+	local tone = style[3]:Lerp(style[2], 0.3)
+	if panelImage then
+		local boost = 255 / 225
+		local color = Color3.new(math.min(tone.R * boost, 1), math.min(tone.G * boost, 1), math.min(tone.B * boost, 1))
+		TweenService:Create(panel, SMOOTH, { ImageColor3 = color }):Play()
+	else
+		TweenService:Create(panel, SMOOTH, { BackgroundColor3 = tone }):Play()
+	end
+end
+
+local function resize()
+	local camera = workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local scale = math.clamp(math.min(viewport.X * 0.45 / WIDTH, viewport.Y * 0.085 / HEIGHT), 0.32, 0.9)
+	local label = math.clamp(scale, 0.65, 0.9)
+	holderScale.Scale = scale
+	tagScale.Scale = label / scale
+	if current then
+		tag.Position = tagPosition(current)
+	end
+	playerGui:SetAttribute("ProgressBottom", math.ceil(4 + (HEIGHT - 4) * scale + 24 * label))
+end
+
+if workspace.CurrentCamera then
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(resize)
+end
+resize()
+
+task.spawn(function()
+	local start = os.clock()
+	local function pause()
+		if os.clock() - start > 0.004 then
+			task.wait()
+			start = os.clock()
+		end
+	end
+	for index, slot in slots do
+		if slot.image then
+			local color = PolyArt.icon(ORDER[index], ICON, pause)
+			slot.art = { color = color, grey = greyed(color) }
+			if slot.unlocked ~= nil then
+				paint(index)
+			end
+			pause()
+		end
+	end
+end)
+
+local shown = nil
+
+while true do
+	local furthest = player:GetAttribute("Furthest")
+	if furthest then
+		unlock(furthest)
+		local amount = math.clamp(furthest / (COUNT * SEGMENT), 0, 1)
+		if amount ~= shown then
+			shown = amount
+			TweenService:Create(fill, SMOOTH, { Size = UDim2.fromScale(amount, 1) }):Play()
+		end
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root then
+			select(math.floor(math.max(root.Position.Z, 0) / SEGMENT) % COUNT + 1)
+		end
+	end
+	task.wait(0.2)
+end
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">1c0b9fd259b44e55cb1bdf9800000000</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="StarterCharacterScripts" referent="44">
+    <Item class="StarterCharacterScripts" referent="47">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4758,7 +6582,7 @@ end
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPack" referent="45">
+  <Item class="StarterPack" referent="48">
     <Properties>
       <string name="Name">StarterPack</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4772,7 +6596,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000036d</UniqueId>
     </Properties>
   </Item>
-  <Item class="StarterGui" referent="46">
+  <Item class="StarterGui" referent="49">
     <Properties>
       <string name="Name">StarterGui</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4795,7 +6619,7 @@ end
       <token name="VirtualCursorMode">0</token>
     </Properties>
   </Item>
-  <Item class="LocalizationService" referent="47">
+  <Item class="LocalizationService" referent="50">
     <Properties>
       <string name="Name">LocalizationService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4809,7 +6633,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000370</UniqueId>
     </Properties>
   </Item>
-  <Item class="TeleportService" referent="48">
+  <Item class="TeleportService" referent="51">
     <Properties>
       <string name="Name">Teleport Service</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4823,7 +6647,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000374</UniqueId>
     </Properties>
   </Item>
-  <Item class="CollectionService" referent="49">
+  <Item class="CollectionService" referent="52">
     <Properties>
       <string name="Name">CollectionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4837,7 +6661,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000346</UniqueId>
     </Properties>
   </Item>
-  <Item class="PhysicsService" referent="50">
+  <Item class="PhysicsService" referent="53">
     <Properties>
       <string name="Name">PhysicsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4851,7 +6675,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000376</UniqueId>
     </Properties>
   </Item>
-  <Item class="InsertService" referent="51">
+  <Item class="InsertService" referent="54">
     <Properties>
       <string name="Name">InsertService</string>
       <bool name="AllowInsertFreeModels">false</bool>
@@ -4865,7 +6689,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000379</UniqueId>
     </Properties>
-    <Item class="StringValue" referent="52">
+    <Item class="StringValue" referent="55">
       <Properties>
         <string name="Name">InsertionHash</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4881,7 +6705,7 @@ end
       </Properties>
     </Item>
   </Item>
-  <Item class="GamePassService" referent="53">
+  <Item class="GamePassService" referent="56">
     <Properties>
       <string name="Name">GamePassService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4895,7 +6719,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037a</UniqueId>
     </Properties>
   </Item>
-  <Item class="Debris" referent="54">
+  <Item class="Debris" referent="57">
     <Properties>
       <string name="Name">Debris</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4910,7 +6734,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037b</UniqueId>
     </Properties>
   </Item>
-  <Item class="CookiesService" referent="55">
+  <Item class="CookiesService" referent="58">
     <Properties>
       <string name="Name">CookiesService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4924,7 +6748,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037c</UniqueId>
     </Properties>
   </Item>
-  <Item class="Selection" referent="56">
+  <Item class="Selection" referent="59">
     <Properties>
       <string name="Name">Selection</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4938,7 +6762,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037d</UniqueId>
     </Properties>
   </Item>
-  <Item class="VRService" referent="57">
+  <Item class="VRService" referent="60">
     <Properties>
       <string name="Name">VRService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4957,7 +6781,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000381</UniqueId>
     </Properties>
   </Item>
-  <Item class="ContextActionService" referent="58">
+  <Item class="ContextActionService" referent="61">
     <Properties>
       <string name="Name">ContextActionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4971,7 +6795,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000382</UniqueId>
     </Properties>
   </Item>
-  <Item class="ScriptService" referent="59">
+  <Item class="ScriptService" referent="62">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4985,7 +6809,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000383</UniqueId>
     </Properties>
   </Item>
-  <Item class="AssetService" referent="60">
+  <Item class="AssetService" referent="63">
     <Properties>
       <string name="Name">AssetService</string>
       <bool name="AllowInsertFreeAssets">true</bool>
@@ -5000,7 +6824,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000384</UniqueId>
     </Properties>
   </Item>
-  <Item class="TouchInputService" referent="61">
+  <Item class="TouchInputService" referent="64">
     <Properties>
       <string name="Name">TouchInputService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5014,7 +6838,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000386</UniqueId>
     </Properties>
   </Item>
-  <Item class="AvatarSettings" referent="62">
+  <Item class="AvatarSettings" referent="65">
     <Properties>
       <string name="Name">AvatarSettings</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5028,7 +6852,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000038c</UniqueId>
     </Properties>
-    <Item class="AvatarRules" referent="63">
+    <Item class="AvatarRules" referent="66">
       <Properties>
         <string name="Name">DefaultAvatarRules</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5042,7 +6866,7 @@ end
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee3</UniqueId>
       </Properties>
-      <Item class="AvatarBodyRules" referent="64">
+      <Item class="AvatarBodyRules" referent="67">
         <Properties>
           <string name="Name">AvatarBodyRules</string>
           <token name="AppearanceMode">0</token>
@@ -5101,7 +6925,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee4</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarCollisionRules" referent="65">
+      <Item class="AvatarCollisionRules" referent="68">
         <Properties>
           <string name="Name">AvatarCollisionRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5129,7 +6953,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee5</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAbilityRules" referent="66">
+      <Item class="AvatarAbilityRules" referent="69">
         <Properties>
           <string name="Name">AvatarAbilityRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5157,7 +6981,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee6</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAnimationRules" referent="67">
+      <Item class="AvatarAnimationRules" referent="70">
         <Properties>
           <string name="Name">AvatarAnimationRules</string>
           <token name="AnimationClipsMode">0</token>
@@ -5210,7 +7034,7 @@ end
           <int64 name="WaveEmoteOverride">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarAccessoryRules" referent="68">
+      <Item class="AvatarAccessoryRules" referent="71">
         <Properties>
           <string name="Name">AvatarAccessoryRules</string>
           <token name="AccessoryMode">0</token>
@@ -5260,7 +7084,7 @@ end
           <int64 name="WaistAccessoryOverrideStorage">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarClothingRules" referent="69">
+      <Item class="AvatarClothingRules" referent="72">
         <Properties>
           <string name="Name">AvatarClothingRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5319,7 +7143,7 @@ end
       </Item>
     </Item>
   </Item>
-  <Item class="LodDataService" referent="70">
+  <Item class="LodDataService" referent="73">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5333,7 +7157,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003be</UniqueId>
     </Properties>
   </Item>
-  <Item class="Packages" referent="71">
+  <Item class="Packages" referent="74">
     <Properties>
       <string name="Name">Packages</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5351,7 +7175,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000390</UniqueId>
     </Properties>
   </Item>
-  <Item class="GuidRegistryService" referent="72">
+  <Item class="GuidRegistryService" referent="75">
     <Properties>
       <string name="Name">GuidRegistryService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5365,7 +7189,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000391</UniqueId>
     </Properties>
   </Item>
-  <Item class="ConfigureServerService" referent="73">
+  <Item class="ConfigureServerService" referent="76">
     <Properties>
       <string name="Name">ConfigureServerService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5379,7 +7203,7 @@ end
       <UniqueId name="UniqueId">5c146097571060f00a7981d000000398</UniqueId>
     </Properties>
   </Item>
-  <Item class="DataStoreService" referent="74">
+  <Item class="DataStoreService" referent="77">
     <Properties>
       <string name="Name">DataStoreService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5395,7 +7219,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bc</UniqueId>
     </Properties>
   </Item>
-  <Item class="HttpService" referent="75">
+  <Item class="HttpService" referent="78">
     <Properties>
       <string name="Name">HttpService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5410,7 +7234,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003b0</UniqueId>
     </Properties>
   </Item>
-  <Item class="Lighting" referent="76">
+  <Item class="Lighting" referent="79">
     <Properties>
       <string name="Name">Lighting</string>
       <Color3 name="Ambient">
@@ -5465,7 +7289,7 @@ end
       <string name="TimeOfDay">14:00:00</string>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bd</UniqueId>
     </Properties>
-    <Item class="Sky" referent="77">
+    <Item class="Sky" referent="80">
       <Properties>
         <string name="Name">Sky</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5512,7 +7336,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003cf</UniqueId>
       </Properties>
     </Item>
-    <Item class="SunRaysEffect" referent="78">
+    <Item class="SunRaysEffect" referent="81">
       <Properties>
         <string name="Name">SunRays</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5529,7 +7353,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d0</UniqueId>
       </Properties>
     </Item>
-    <Item class="Atmosphere" referent="79">
+    <Item class="Atmosphere" referent="82">
       <Properties>
         <string name="Name">Atmosphere</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5558,7 +7382,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d1</UniqueId>
       </Properties>
     </Item>
-    <Item class="BloomEffect" referent="80">
+    <Item class="BloomEffect" referent="83">
       <Properties>
         <string name="Name">Bloom</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5576,7 +7400,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d2</UniqueId>
       </Properties>
     </Item>
-    <Item class="DepthOfFieldEffect" referent="81">
+    <Item class="DepthOfFieldEffect" referent="84">
       <Properties>
         <string name="Name">DepthOfField</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5596,7 +7420,7 @@ end
       </Properties>
     </Item>
   </Item>
-  <Item class="ProximityPromptService" referent="82">
+  <Item class="ProximityPromptService" referent="85">
     <Properties>
       <string name="Name">ProximityPromptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5613,7 +7437,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bf</UniqueId>
     </Properties>
   </Item>
-  <Item class="ReplicatedStorage" referent="83">
+  <Item class="ReplicatedStorage" referent="86">
     <Properties>
       <string name="Name">ReplicatedStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -5626,7 +7450,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039a</UniqueId>
     </Properties>
-    <Item class="ModuleScript" referent="84">
+    <Item class="ModuleScript" referent="87">
       <Properties>
         <string name="Name">GameAudio</string>
         <BinaryString name="AttributesSerialize">AgAAABAAAABHYW1lQXVkaW9WZXJzaW9uBgAAAAAAABhADAAAAFNraWxsTGlicmFyeQIUAAAAZ2FtZS1hdWRpby9HYW1lQXVkaW8=</BinaryString>
@@ -6350,7 +8174,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef4</UniqueId>
       </Properties>
-      <Item class="Folder" referent="85">
+      <Item class="Folder" referent="88">
         <Properties>
           <string name="Name">Sounds</string>
           <BinaryString name="AttributesSerialize">AQAAAAwAAABTa2lsbExpYnJhcnkCFAAAAGdhbWUtYXVkaW8vR2FtZUF1ZGlv</BinaryString>
@@ -6374,7 +8198,7 @@ return GameAudio
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="86">
+    <Item class="Folder" referent="89">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6396,7 +8220,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">00000000000000000000000000000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="87">
+      <Item class="ModuleScript" referent="90">
         <Properties>
           <string name="Name">MapConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6430,7 +8254,7 @@ return GameAudio
           <UniqueId name="UniqueId">00142f146047d8e5cb1aebae00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="88">
+      <Item class="ModuleScript" referent="91">
         <Properties>
           <string name="Name">MapGenerator</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -6498,48 +8322,8 @@ local function mix(seed, value)
 	return (seed * 7919 + value * 104729 + 12345) % 2147483647
 end
 
-local function shuffled(seed, cycle)
-	local rng = Random.new(mix(seed, cycle + 500000))
-	local list = table.clone(Biomes.Order)
-	for i = #list, 2, -1 do
-		local j = rng:NextInteger(1, i)
-		list[i], list[j] = list[j], list[i]
-	end
-	return list
-end
-
-local cycles = {}
-
-local function buildCycle(seed, cycle)
-	local list = shuffled(seed, cycle)
-	if cycle == 0 then
-		local first = table.find(list, Config.FirstBiome)
-		if first then
-			list[1], list[first] = list[first], list[1]
-		end
-	else
-		local previous = shuffled(seed, cycle - 1)
-		if list[1] == previous[#previous] then
-			list[1], list[2] = list[2], list[1]
-		end
-	end
-	return list
-end
-
-local function cycleList(seed, cycle)
-	local key = seed .. "/" .. cycle
-	local list = cycles[key]
-	if not list then
-		list = buildCycle(seed, cycle)
-		cycles[key] = list
-	end
-	return list
-end
-
 local function segmentName(seed, segment)
-	segment = math.max(segment, 0)
-	local count = #Biomes.Order
-	return cycleList(seed, segment // count)[segment % count + 1]
+	return Biomes.Order[math.max(segment, 0) % #Biomes.Order + 1]
 end
 
 function MapGenerator.biomeName(seed, z)
@@ -6559,9 +8343,10 @@ function MapGenerator.trailAt(seed, z)
 	return Vector3.new(math.clamp(x, -55, 55), math.clamp(height, 3, 10), z), math.clamp(width, 6, 11)
 end
 
-function MapGenerator.spawnCFrame(seed)
-	local start = MapGenerator.trailAt(seed, 30)
-	local ahead = MapGenerator.trailAt(seed, 60)
+function MapGenerator.spawnCFrame(seed, z)
+	z = math.max(z or 30, 30)
+	local start = MapGenerator.trailAt(seed, z)
+	local ahead = MapGenerator.trailAt(seed, z + 30)
 	local position = start + UP * 0.5
 	return CFrame.lookAt(position, Vector3.new(ahead.X, position.Y, ahead.Z))
 end
@@ -7096,7 +8881,7 @@ return MapGenerator
           <UniqueId name="UniqueId">5503e4f991b29adbcb1aebae00000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="89">
+      <Item class="ModuleScript" referent="92">
         <Properties>
           <string name="Name">Biomes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7365,7 +9150,7 @@ return {
           <UniqueId name="UniqueId">286265bb83654189cb1aec6500000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="90">
+      <Item class="ModuleScript" referent="93">
         <Properties>
           <string name="Name">BiomeLighting</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7504,8 +9289,239 @@ return {
           <UniqueId name="UniqueId">08d32f2c9d7974bfcb1b17ee00000002</UniqueId>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="94">
+        <Properties>
+          <string name="Name">BiomeEventConfig</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local MapConfig = require(script.Parent:WaitForChild("MapConfig"))
+
+local BiomeEventConfig = {
+	SlideDelay = 0.55,
+	SlideTime = 2.2,
+	SlideRange = 85,
+	EruptionFlight = 2,
+	LavaRadius = 6.5,
+	LavaHot = 3,
+	LavaCool = 4,
+	LavaShrink = 1.6,
+	SlimeImpact = 60,
+	SlimeTick = 8,
+	PlayerImpact = 20,
+	PlayerTick = 4,
+}
+
+BiomeEventConfig.SegmentLength = MapConfig.ChunkLength * MapConfig.ChunksPerBiome
+
+function BiomeEventConfig.volcanoes(segment)
+	local start = segment * BiomeEventConfig.SegmentLength
+	local list = {}
+	for index, data in { { -1, 0.2, 158, 1 }, { 1, 0.5, 172, 1.25 }, { -1, 0.8, 166, 0.9 } } do
+		local base = Vector3.new(data[1] * data[3], -6, start + data[2] * BiomeEventConfig.SegmentLength)
+		list[index] = { base = base, scale = data[4], crater = base + Vector3.new(0, 90 * data[4], 0) }
+	end
+	return list
+end
+
+function BiomeEventConfig.slide(from, to, t)
+	local s = math.clamp(t, 0, 1) ^ 1.5
+	local flat = from:Lerp(to, s)
+	return Vector3.new(flat.X, to.Y + (from.Y - to.Y) * (1 - s) ^ 2, flat.Z)
+end
+
+return BiomeEventConfig
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">055babde60a4b44ccb1bdedf00000001</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="95">
+        <Properties>
+          <string name="Name">DecorKit</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local DecorKit = {}
+
+local ROOT3 = math.sqrt(3)
+local WHITE = Color3.new(1, 1, 1)
+local BLACK = Color3.new(0, 0, 0)
+
+function DecorKit.spec(list, className, size, cframe, color, material, transparency)
+	table.insert(list, {
+		className = className,
+		size = size,
+		cframe = cframe,
+		color = color,
+		material = material or Enum.Material.SmoothPlastic,
+		transparency = transparency or 0,
+	})
+end
+
+function DecorKit.block(list, size, cframe, color, material, transparency)
+	DecorKit.spec(list, "Part", size, cframe, color, material, transparency)
+end
+
+function DecorKit.triangle(list, a, b, c, color, thickness, material, transparency)
+	local ab, ac, bc = b - a, c - a, c - b
+	if ab:Cross(ac).Magnitude < 0.001 then
+		return
+	end
+	local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
+	if abd > acd and abd > bcd then
+		c, a = a, c
+	elseif acd > bcd and acd > abd then
+		a, b = b, a
+	end
+	ab, ac, bc = b - a, c - a, c - b
+	local right = ac:Cross(ab).Unit
+	local up = bc:Cross(right).Unit
+	local back = bc.Unit
+	local height = math.abs(ab:Dot(up))
+	thickness = thickness or 0.1
+	DecorKit.spec(list, "WedgePart", Vector3.new(thickness, height, math.abs(ab:Dot(back))), CFrame.fromMatrix((a + b) / 2, right, up, back), color, material, transparency)
+	DecorKit.spec(list, "WedgePart", Vector3.new(thickness, height, math.abs(ac:Dot(back))), CFrame.fromMatrix((a + c) / 2, -right, up, -back), color, material, transparency)
+end
+
+function DecorKit.quad(list, a, b, c, d, color, thickness, material)
+	DecorKit.triangle(list, a, b, c, color, thickness, material)
+	DecorKit.triangle(list, a, c, d, color:Lerp(BLACK, 0.05), thickness, material)
+end
+
+function DecorKit.hexagon(list, radius, color, material)
+	for _, turn in { 0, math.pi / 3, -math.pi / 3 } do
+		DecorKit.block(list, Vector3.new(radius, radius * ROOT3, 0.08), CFrame.Angles(0, 0, turn), color, material)
+	end
+end
+
+function DecorKit.cone(list, center, radius, height, sides, color, thickness, material)
+	local top = center + Vector3.new(0, height, 0)
+	for k = 0, sides - 1 do
+		local a = k / sides * math.pi * 2
+		local b = (k + 1) / sides * math.pi * 2
+		local shade = if k % 2 == 0 then color:Lerp(WHITE, 0.1) else color:Lerp(BLACK, 0.08)
+		DecorKit.triangle(list, center + Vector3.new(math.cos(a), 0, math.sin(a)) * radius, center + Vector3.new(math.cos(b), 0, math.sin(b)) * radius, top, shade, thickness, material)
+	end
+end
+
+local PHI = (1 + math.sqrt(5)) / 2
+local POINTS = {}
+for _, point in { { -1, PHI, 0 }, { 1, PHI, 0 }, { -1, -PHI, 0 }, { 1, -PHI, 0 }, { 0, -1, PHI }, { 0, 1, PHI }, { 0, -1, -PHI }, { 0, 1, -PHI }, { PHI, 0, -1 }, { PHI, 0, 1 }, { -PHI, 0, -1 }, { -PHI, 0, 1 } } do
+	table.insert(POINTS, Vector3.new(point[1], point[2], point[3]).Unit)
+end
+local FACES = {
+	{ 1, 12, 6 }, { 1, 6, 2 }, { 1, 2, 8 }, { 1, 8, 11 }, { 1, 11, 12 },
+	{ 2, 6, 10 }, { 6, 12, 5 }, { 12, 11, 3 }, { 11, 8, 7 }, { 8, 2, 9 },
+	{ 4, 10, 5 }, { 4, 5, 3 }, { 4, 3, 7 }, { 4, 7, 9 }, { 4, 9, 10 },
+	{ 5, 10, 6 }, { 3, 5, 12 }, { 7, 3, 11 }, { 9, 7, 8 }, { 10, 9, 2 },
+}
+
+function DecorKit.gem(list, center, radius, color, material, squash)
+	local function at(index)
+		local p = POINTS[index] * radius
+		return center + Vector3.new(p.X, p.Y * (squash or 1), p.Z)
+	end
+	for index, face in FACES do
+		local shade = if index % 3 == 0 then color:Lerp(WHITE, 0.14) elseif index % 3 == 1 then color:Lerp(BLACK, 0.1) else color
+		DecorKit.triangle(list, at(face[1]), at(face[2]), at(face[3]), shade, 0.06, material)
+	end
+end
+
+function DecorKit.cage(list, radius, width, color)
+	local done = {}
+	for _, face in FACES do
+		for k = 1, 3 do
+			local a, b = face[k], face[k % 3 + 1]
+			local key = math.min(a, b) * 20 + math.max(a, b)
+			if not done[key] then
+				done[key] = true
+				local from, to = POINTS[a] * radius, POINTS[b] * radius
+				DecorKit.block(list, Vector3.new(width, width, (to - from).Magnitude * 1.15), CFrame.lookAt((from + to) / 2, to), if key % 2 == 0 then color else color:Lerp(BLACK, 0.18))
+			end
+		end
+	end
+end
+
+function DecorKit.prop(list, parent)
+	local prop = { specs = list, parts = table.create(#list), frames = table.create(#list), scale = nil }
+	for index, spec in list do
+		local part = Instance.new(spec.className)
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanTouch = false
+		part.CanQuery = false
+		part.CastShadow = false
+		part.Color = spec.color
+		part.Material = spec.material
+		part.Transparency = spec.transparency
+		part.Size = Vector3.zero
+		part.CFrame = CFrame.new(0, -500, 0)
+		part.Parent = parent
+		prop.parts[index] = part
+	end
+	return prop
+end
+
+function DecorKit.place(prop, root, scale)
+	scale = scale or 1
+	local resize = prop.scale ~= scale
+	prop.scale = scale
+	for index, spec in prop.specs do
+		local cframe = spec.cframe
+		prop.frames[index] = root * (cframe.Rotation + cframe.Position * scale)
+		if resize then
+			prop.parts[index].Size = spec.size * scale
+		end
+	end
+	workspace:BulkMoveTo(prop.parts, prop.frames, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
+function DecorKit.tint(prop, color)
+	for _, part in prop.parts do
+		part.Color = color
+	end
+end
+
+function DecorKit.fade(prop, transparency)
+	for index, part in prop.parts do
+		local base = prop.specs[index].transparency
+		part.Transparency = base + (1 - base) * transparency
+	end
+end
+
+function DecorKit.destroy(prop)
+	for _, part in prop.parts do
+		part:Destroy()
+	end
+end
+
+return DecorKit
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">3200d3dd81b09823cb1bdedf00000002</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="Folder" referent="91">
+    <Item class="Folder" referent="96">
       <Properties>
         <string name="Name">Slimes</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7527,7 +9543,7 @@ return {
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">03aa9f0ec8618fe7cb1b136600000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="92">
+      <Item class="ModuleScript" referent="97">
         <Properties>
           <string name="Name">SlimeKinds</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7590,7 +9606,7 @@ return {
           <UniqueId name="UniqueId">5ae7061df21fe645cb1b136600000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="93">
+      <Item class="ModuleScript" referent="98">
         <Properties>
           <string name="Name">SlimeMotion</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7692,7 +9708,7 @@ return SlimeMotion
           <UniqueId name="UniqueId">127739c49f5907b4cb1b136600000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="94">
+      <Item class="ModuleScript" referent="99">
         <Properties>
           <string name="Name">PetConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -7747,7 +9763,7 @@ return PetConfig
           <UniqueId name="UniqueId">4b0e5b49d567e9dbcb1b207000000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="95">
+      <Item class="ModuleScript" referent="100">
         <Properties>
           <string name="Name">SlimeModel</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8056,7 +10072,7 @@ return SlimeModel
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="96">
+    <Item class="Folder" referent="101">
       <Properties>
         <string name="Name">UI</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8078,7 +10094,7 @@ return SlimeModel
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">05eef5a16d980e79cb1b1b7900000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="97">
+      <Item class="ModuleScript" referent="102">
         <Properties>
           <string name="Name">PolyArt</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8292,7 +10308,6 @@ function icons.Shop(add)
 	gem(add, 50, 70, 11, 8, rgb(255, 204, 62))
 end
 
--- A padlock with the Shift key's arrow on it.
 function icons.ShiftLock(add)
 	local steel = rgb(196, 208, 224)
 	add(stroke(31, 50, 31, 24, 12), steel)
@@ -8421,6 +10436,35 @@ function icons.CandyLand(add)
 	gem(add, 50, 38, 13, 10, rgb(112, 190, 255), 0.6)
 end
 
+function icons.Heal(add)
+	local green = rgb(96, 220, 110)
+	add({ { 36, 10 }, { 50, 10 }, { 50, 90 }, { 36, 90 } }, green:Lerp(WHITE, 0.18))
+	add({ { 50, 10 }, { 64, 10 }, { 64, 90 }, { 50, 90 } }, green)
+	add({ { 10, 36 }, { 50, 36 }, { 50, 64 }, { 10, 64 } }, green:Lerp(WHITE, 0.1))
+	add({ { 50, 36 }, { 90, 36 }, { 90, 64 }, { 50, 64 } }, green:Lerp(BLACK, 0.14))
+end
+
+function icons.Shield(add)
+	local blue = rgb(100, 180, 255)
+	split(add, { 50, 6 }, { 12, 18 }, { 50, 50 }, { 88, 18 }, blue)
+	add({ { 12, 18 }, { 50, 50 }, { 50, 94 }, { 20, 66 } }, blue:Lerp(WHITE, 0.14))
+	add({ { 88, 18 }, { 80, 66 }, { 50, 94 }, { 50, 50 } }, blue:Lerp(BLACK, 0.18))
+	gem(add, 50, 42, 15, 6, rgb(255, 214, 80))
+end
+
+function icons.Shockwave(add)
+	gem(add, 50, 50, 46, 12, rgb(150, 100, 230))
+	gem(add, 50, 50, 33, 10, rgb(196, 156, 255), 0.3)
+	gem(add, 50, 50, 20, 8, rgb(130, 84, 210), 0.6)
+	gem(add, 50, 50, 10, 6, rgb(245, 236, 255))
+end
+
+function icons.Fire(add)
+	add({ { 50, 4 }, { 68, 30 }, { 76, 20 }, { 88, 56 }, { 76, 84 }, { 50, 96 }, { 24, 84 }, { 12, 56 }, { 26, 26 }, { 36, 40 } }, rgb(240, 82, 36))
+	add({ { 50, 30 }, { 68, 58 }, { 68, 78 }, { 50, 92 }, { 32, 78 }, { 32, 60 } }, rgb(255, 150, 36))
+	gem(add, 50, 74, 15, 6, rgb(255, 226, 90))
+end
+
 function PolyArt.icon(name, size, pause)
 	local canvas = PolyArt.canvas(size, size)
 	local scale = size * 0.92 / 100
@@ -8482,7 +10526,7 @@ return PolyArt
           <UniqueId name="UniqueId">433ef592880308dacb1b1b7900000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="98">
+      <Item class="ModuleScript" referent="103">
         <Properties>
           <string name="Name">BiomePalette</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8521,8 +10565,139 @@ return styles
           <UniqueId name="UniqueId">38e544bc360ab96acb1b1d6900000000</UniqueId>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="104">
+        <Properties>
+          <string name="Name">Motion</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local TweenService = game:GetService("TweenService")
+
+local Motion = {}
+
+local POP = TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local PRESS = TweenInfo.new(0.1, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+
+function Motion.tween(instance, goal, info)
+	local tween = TweenService:Create(instance, info or POP, goal)
+	tween:Play()
+	return tween
+end
+
+function Motion.scaleOf(object)
+	local scale = object:FindFirstChildOfClass("UIScale")
+	if not scale then
+		scale = Instance.new("UIScale")
+		scale.Parent = object
+	end
+	return scale
+end
+
+function Motion.pop(object, delay, from)
+	local scale = Motion.scaleOf(object)
+	scale.Scale = from or 0.6
+	Motion.tween(scale, { Scale = 1 }, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, delay or 0))
+end
+
+function Motion.stagger(container)
+	local list = {}
+	for _, child in container:GetChildren() do
+		if child:IsA("GuiObject") then
+			table.insert(list, child)
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	for index, child in list do
+		Motion.pop(child, math.min(index - 1, 10) * 0.04)
+	end
+end
+
+function Motion.enter(object, offset)
+	local home = object:GetAttribute("Home") or object.Position
+	object:SetAttribute("Home", home)
+	object.Position = home + offset
+	Motion.tween(object, { Position = home })
+end
+
+function Motion.open(panel)
+	if not panel.Visible then
+		panel.Position = UDim2.fromScale(1, 0)
+		panel.Visible = true
+	end
+	Motion.tween(panel, { Position = UDim2.fromScale(0, 0) })
+end
+
+function Motion.close(panel)
+	local tween = Motion.tween(panel, { Position = UDim2.fromScale(1.05, 0) }, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.In))
+	tween.Completed:Once(function(state)
+		if state == Enum.PlaybackState.Completed then
+			panel.Visible = false
+		end
+	end)
+end
+
+function Motion.button(button)
+	if button:GetAttribute("Still") or button:GetAttribute("Bouncy") then
+		return
+	end
+	button:SetAttribute("Bouncy", true)
+	button.AutoButtonColor = false
+	local scale = Motion.scaleOf(button)
+	local hovering = false
+	local function isPress(input)
+		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+	end
+	button.MouseEnter:Connect(function()
+		hovering = true
+		Motion.tween(scale, { Scale = 1.08 })
+	end)
+	button.MouseLeave:Connect(function()
+		hovering = false
+		Motion.tween(scale, { Scale = 1 })
+	end)
+	button.InputBegan:Connect(function(input)
+		if isPress(input) then
+			Motion.tween(scale, { Scale = 0.9 }, PRESS)
+		end
+	end)
+	button.InputEnded:Connect(function(input)
+		if isPress(input) then
+			Motion.tween(scale, { Scale = if hovering and input.UserInputType ~= Enum.UserInputType.Touch then 1.08 else 1 })
+		end
+	end)
+end
+
+function Motion.watch(root)
+	local function add(object)
+		if object:IsA("GuiButton") then
+			task.defer(Motion.button, object)
+		end
+	end
+	root.DescendantAdded:Connect(add)
+	for _, object in root:GetDescendants() do
+		add(object)
+	end
+end
+
+return Motion
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">1c730a41e8928220cb1bdb6000000000</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="Folder" referent="99">
+    <Item class="Folder" referent="105">
       <Properties>
         <string name="Name">Weapons</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8544,7 +10719,7 @@ return styles
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">3e8b32014bc4e31bcb1b286600000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="100">
+      <Item class="ModuleScript" referent="106">
         <Properties>
           <string name="Name">WeaponConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8618,7 +10793,7 @@ return WeaponConfig
           <UniqueId name="UniqueId">35681a9cce76fefbcb1b286600000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="101">
+      <Item class="ModuleScript" referent="107">
         <Properties>
           <string name="Name">WeaponModel</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8842,7 +11017,7 @@ return WeaponModel
           <UniqueId name="UniqueId">2289c7a147727ad7cb1b286600000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="102">
+      <Item class="ModuleScript" referent="108">
         <Properties>
           <string name="Name">WeaponAnimations</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9020,8 +11195,113 @@ return Animations
         </Properties>
       </Item>
     </Item>
+    <Item class="Folder" referent="109">
+      <Properties>
+        <string name="Name">Abilities</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">0ca0ff44b3b4121acb1bd75800000000</UniqueId>
+      </Properties>
+      <Item class="ModuleScript" referent="110">
+        <Properties>
+          <string name="Name">AbilityConfig</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local rgb = Color3.fromRGB
+
+local AbilityConfig = {
+	SlotCount = 2,
+	MaxLevel = 5,
+	DefaultSlots = { "Heal", "" },
+	BurnTime = 3,
+	BurnTick = 0.5,
+	Costs = { 1, 1.5, 2.5, 4, 6 },
+	List = {
+		{ id = "Heal", name = "Heal", color = rgb(96, 220, 110), price = 60, cooldown = { 14, 13, 12, 11, 10 }, amount = { 30, 40, 50, 60, 75 } },
+		{ id = "Shield", name = "Shield", color = rgb(100, 180, 255), price = 150, cooldown = { 20, 19, 18, 17, 16 }, amount = { 30, 45, 60, 75, 95 }, duration = { 6, 7, 8, 9, 10 } },
+		{ id = "Shockwave", name = "Shockwave", color = rgb(190, 140, 255), price = 250, cooldown = { 12, 11, 10, 9, 8 }, amount = { 10, 16, 22, 30, 40 }, radius = { 14, 16, 18, 20, 23 }, knock = { 10, 12, 14, 16, 19 } },
+		{ id = "Fire", name = "Fire Blade", color = rgb(255, 130, 40), price = 400, cooldown = { 24, 23, 22, 21, 20 }, amount = { 5, 7, 9, 12, 15 }, duration = { 8, 9, 10, 12, 14 } },
+	},
+}
+
+function AbilityConfig.get(id)
+	for _, ability in AbilityConfig.List do
+		if ability.id == id then
+			return ability
+		end
+	end
+	return nil
+end
+
+function AbilityConfig.cost(ability, level)
+	return math.floor(ability.price * AbilityConfig.Costs[level] + 0.5)
+end
+
+function AbilityConfig.describe(ability, level)
+	local amount = ability.amount[level]
+	if ability.id == "Heal" then
+		return `Restores {amount} health`
+	elseif ability.id == "Shield" then
+		return `Blocks {amount} damage for {ability.duration[level]}s`
+	elseif ability.id == "Shockwave" then
+		return `{amount} damage, big knockback`
+	end
+	return `Burns {amount} per 0.5s for {ability.duration[level]}s`
+end
+
+function AbilityConfig.levels(player)
+	local levels = {}
+	for _, entry in string.split(player:GetAttribute("Abilities") or "", ";") do
+		local id, level = string.match(entry, "^(%a+):(%d+)$")
+		if id then
+			levels[id] = tonumber(level)
+		end
+	end
+	return levels
+end
+
+function AbilityConfig.slots(player)
+	local value = player:GetAttribute("Hotbar")
+	if not value then
+		return table.clone(AbilityConfig.DefaultSlots)
+	end
+	return string.split(value, ";")
+end
+
+return AbilityConfig
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">264cf485c12fce4acb1bd75800000003</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
   </Item>
-  <Item class="ServerScriptService" referent="103">
+  <Item class="ServerScriptService" referent="111">
     <Properties>
       <string name="Name">ServerScriptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9035,7 +11315,7 @@ return Animations
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039b</UniqueId>
     </Properties>
-    <Item class="Folder" referent="104">
+    <Item class="Folder" referent="112">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9057,7 +11337,7 @@ return Animations
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">1c5aece9093a687dcb1aebae00000000</UniqueId>
       </Properties>
-      <Item class="Script" referent="105">
+      <Item class="Script" referent="113">
         <Properties>
           <string name="Name">Lighting</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9133,7 +11413,7 @@ game:GetService("ReplicatedStorage"):SetAttribute("LightingReady", true)
           <UniqueId name="UniqueId">3c45fc52de93acbecb1aebae00000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="106">
+      <Item class="Script" referent="114">
         <Properties>
           <string name="Name">MapServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9155,6 +11435,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Map = ReplicatedStorage:WaitForChild("Map")
 local Config = require(Map:WaitForChild("MapConfig"))
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local ProgressStore = require(script.Parent:WaitForChild("ProgressStore"))
 
 local seed = if Config.Seed ~= 0 then Config.Seed else Random.new():NextInteger(1, 1000000)
 local THICKNESS = 1
@@ -9218,8 +11499,13 @@ local function triangle(parent, a, b, c, color)
 end
 
 local chunks = {}
+local held = {}
+local placed = {}
 
 local function buildChunk(index)
+	if chunks[index] then
+		return
+	end
 	local data = MapGenerator.generate(seed, index)
 	local length = Config.ChunkLength
 	local middle = (index + 0.5) * length
@@ -9306,7 +11592,17 @@ end
 
 ReplicatedStorage:SetAttribute("MapSeed", seed)
 
-local function sendToStart(character)
+local function isHeld(index)
+	for _, centre in held do
+		if index >= centre - 1 and index <= centre + Config.ChunksAhead then
+			return true
+		end
+	end
+	return false
+end
+
+local function sendToSaved(player, character)
+	placed[player] = nil
 	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if not root then
 		return
@@ -9315,19 +11611,51 @@ local function sendToStart(character)
 		character.AncestryChanged:Wait()
 	end
 	task.wait(0.1)
+	root.Anchored = true
+	while player.Parent and not ProgressStore.furthest(player) do
+		task.wait(0.1)
+	end
+	if player.Character ~= character or not root.Parent then
+		return
+	end
+	local target = MapGenerator.spawnCFrame(seed, ProgressStore.furthest(player))
+	local centre = math.floor(target.Position.Z / Config.ChunkLength)
+	held[player] = centre
+	for index = math.max(centre - 1, 0), centre + Config.ChunksAhead do
+		buildChunk(index)
+	end
+	pcall(function()
+		player:RequestStreamAroundAsync(target.Position, 5)
+	end)
+	if player.Character ~= character or not root.Parent then
+		return
+	end
+	character:PivotTo(target + Vector3.new(0, 4, 0))
+	root.Anchored = false
 	root.AssemblyLinearVelocity = Vector3.zero
-	character:PivotTo(spawnCFrame + Vector3.new(0, 4, 0))
+	placed[player] = character
+	task.wait(2)
+	if player.Character == character then
+		held[player] = nil
+	end
 end
 
 local function onPlayer(player)
 	player.RespawnLocation = spawnLocation
-	player.CharacterAdded:Connect(sendToStart)
+	task.spawn(ProgressStore.load, player)
+	player.CharacterAdded:Connect(function(character)
+		sendToSaved(player, character)
+	end)
 	if player.Character then
-		task.spawn(sendToStart, player.Character)
+		task.spawn(sendToSaved, player, player.Character)
 	end
 end
 
 Players.PlayerAdded:Connect(onPlayer)
+Players.PlayerRemoving:Connect(function(player)
+	held[player] = nil
+	placed[player] = nil
+end)
 for _, player in Players:GetPlayers() do
 	onPlayer(player)
 end
@@ -9347,6 +11675,9 @@ while true do
 			end
 			player:SetAttribute("Distance", math.max(math.floor(root.Position.Z), 0))
 			player:SetAttribute("Biome", MapGenerator.biomeName(seed, root.Position.Z))
+			if placed[player] == player.Character then
+				ProgressStore.reach(player, root.Position.Z)
+			end
 		end
 	end
 
@@ -9363,7 +11694,7 @@ while true do
 	end
 
 	for index, model in chunks do
-		if not wanted[index] then
+		if not wanted[index] and not isHeld(index) then
 			model:Destroy()
 			chunks[index] = nil
 		end
@@ -9377,8 +11708,272 @@ end
           <UniqueId name="UniqueId">2b69c4014e2aaea5cb1aebae00000005</UniqueId>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="115">
+        <Properties>
+          <string name="Name">BiomeEvents</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local Events = require(Map:WaitForChild("BiomeEventConfig"))
+local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
+local AbilityCombat = require(ServerScriptService:WaitForChild("Abilities"):WaitForChild("AbilityCombat"))
+
+local eruption = Instance.new("RemoteEvent")
+eruption.Name = "Eruption"
+eruption.Parent = ReplicatedStorage
+
+local BiomeEvents = {}
+
+local rng = Random.new()
+local nextEruption = {}
+local lava = {}
+
+local function scorch(pool, targets, now, world, slimeDamage, playerDamage)
+	local hits = {}
+	for slime in world.alive do
+		local offset = SlimeMotion.sample(slime.config, now) - pool.position
+		if Vector3.new(offset.X, 0, offset.Z).Magnitude < Events.LavaRadius + slime.radius * 0.5 and math.abs(offset.Y) < 7 then
+			table.insert(hits, slime)
+		end
+	end
+	for _, slime in hits do
+		world.burn(slime, slimeDamage, nil)
+	end
+	for _, entry in targets do
+		local offset = entry.root.Position - pool.position
+		if Vector3.new(offset.X, 0, offset.Z).Magnitude < Events.LavaRadius and math.abs(offset.Y) < 7 then
+			AbilityCombat.hurt(entry.humanoid, playerDamage)
+		end
+	end
+end
+
+local function launch(seed, segment, watchers, anchor, now, world)
+	local length = Events.SegmentLength
+	for _ = 1, 8 do
+		local z = math.clamp(anchor.Z + rng:NextNumber(-25, 65), segment * length + 10, (segment + 1) * length - 10)
+		local center, width = MapGenerator.trailAt(seed, z)
+		local target = world.ground(center.X + rng:NextNumber(-width, width) * 0.8, z)
+		if not target then
+			continue
+		end
+		local volcanoes = Events.volcanoes(segment)
+		local source = volcanoes[1]
+		for _, volcano in volcanoes do
+			if (volcano.base - target).Magnitude < (source.base - target).Magnitude then
+				source = volcano
+			end
+		end
+		for _, player in watchers do
+			eruption:FireClient(player, source.crater, target)
+		end
+		table.insert(lava, { position = target, lands = now + Events.EruptionFlight, landed = false, nextTick = 0 })
+		return
+	end
+end
+
+function BiomeEvents.step(seed, targets, now, world)
+	local watchers, anchors = {}, {}
+	for _, entry in targets do
+		local z = entry.root.Position.Z
+		if z >= 0 and MapGenerator.biomeName(seed, z) == "Volcano" then
+			local segment = math.floor(z / Events.SegmentLength)
+			watchers[segment] = watchers[segment] or {}
+			table.insert(watchers[segment], entry.player)
+			anchors[segment] = entry.root.Position
+		end
+	end
+
+	for segment, players in watchers do
+		if not nextEruption[segment] then
+			nextEruption[segment] = now + 3
+		elseif now >= nextEruption[segment] then
+			nextEruption[segment] = now + rng:NextNumber(4, 7)
+			launch(seed, segment, players, anchors[segment], now, world)
+		end
+	end
+	for segment in nextEruption do
+		if not watchers[segment] then
+			nextEruption[segment] = nil
+		end
+	end
+
+	for index = #lava, 1, -1 do
+		local pool = lava[index]
+		if not pool.landed then
+			if now >= pool.lands then
+				pool.landed = true
+				pool.nextTick = now + 0.5
+				scorch(pool, targets, now, world, Events.SlimeImpact, Events.PlayerImpact)
+			end
+		elseif now > pool.lands + Events.LavaHot then
+			table.remove(lava, index)
+		elseif now >= pool.nextTick then
+			pool.nextTick += 0.5
+			scorch(pool, targets, now, world, Events.SlimeTick, Events.PlayerTick)
+		end
+	end
+end
+
+return BiomeEvents
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">6c8070aa8852ea04cb1bdedf00000003</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="116">
+        <Properties>
+          <string name="Name">ProgressStore</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapConfig"))
+
+local AUTOSAVE = 60
+local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
+
+local ProgressStore = {}
+
+local storeOk, store = pcall(function()
+	return DataStoreService:GetDataStore("PlayerProgress_v1")
+end)
+if not storeOk then
+	warn("Progress will not save: " .. tostring(store))
+	store = nil
+end
+
+local sessions = {}
+
+local function save(session)
+	local value = session.furthest
+	if not store or value <= session.written then
+		return true
+	end
+	local ok, message = pcall(function()
+		store:UpdateAsync(session.key, function(old)
+			return math.max(old or 0, value)
+		end)
+	end)
+	if ok then
+		session.written = math.max(session.written, value)
+	else
+		warn("Progress save failed: " .. tostring(message))
+	end
+	return ok
+end
+
+function ProgressStore.load(player)
+	if sessions[player] then
+		return
+	end
+	local session = { key = "p" .. player.UserId, furthest = 0, written = 0, ready = false }
+	sessions[player] = session
+	if store then
+		for attempt = 1, 4 do
+			local ok, value = pcall(function()
+				return store:GetAsync(session.key)
+			end)
+			if ok then
+				session.furthest = value or 0
+				session.written = session.furthest
+				break
+			end
+			warn("Progress load failed: " .. tostring(value))
+			task.wait(attempt)
+		end
+	end
+	session.ready = true
+	player:SetAttribute("Furthest", session.furthest)
+	player:SetAttribute("SavedDistance", session.furthest)
+end
+
+function ProgressStore.furthest(player)
+	local session = sessions[player]
+	return if session and session.ready then session.furthest else nil
+end
+
+function ProgressStore.reach(player, z)
+	local session = sessions[player]
+	local distance = math.floor(z)
+	if not session or not session.ready or distance <= session.furthest then
+		return
+	end
+	local entered = distance // SEGMENT > session.furthest // SEGMENT
+	session.furthest = distance
+	player:SetAttribute("Furthest", distance)
+	if entered then
+		task.spawn(save, session)
+	end
+end
+
+local function flush(player)
+	local session = sessions[player]
+	if not session then
+		return
+	end
+	for attempt = 1, 4 do
+		if save(session) then
+			break
+		end
+		task.wait(attempt)
+	end
+	sessions[player] = nil
+end
+
+Players.PlayerRemoving:Connect(flush)
+
+task.spawn(function()
+	while true do
+		task.wait(AUTOSAVE)
+		for _, session in sessions do
+			task.spawn(save, session)
+		end
+	end
+end)
+
+game:BindToClose(function()
+	for player in sessions do
+		task.spawn(flush, player)
+	end
+	while next(sessions) do
+		task.wait()
+	end
+end)
+
+return ProgressStore
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">754174840bb5e882cb1bdf9800000001</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="Folder" referent="107">
+    <Item class="Folder" referent="117">
       <Properties>
         <string name="Name">Slimes</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9400,7 +11995,7 @@ end
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">5f7c2777bb0d66f7cb1b136600000001</UniqueId>
       </Properties>
-      <Item class="Script" referent="108">
+      <Item class="Script" referent="118">
         <Properties>
           <string name="Name">SlimeServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9420,11 +12015,14 @@ end
 local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
 local CoinService = require(game:GetService("ServerScriptService"):WaitForChild("Coins"):WaitForChild("CoinService"))
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local BiomeEvents = require(game:GetService("ServerScriptService"):WaitForChild("Map"):WaitForChild("BiomeEvents"))
+local AbilityCombat = require(game:GetService("ServerScriptService"):WaitForChild("Abilities"):WaitForChild("AbilityCombat"))
 
 local Map = ReplicatedStorage:WaitForChild("Map")
 local Config = require(Map:WaitForChild("MapConfig"))
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local Slimes = ReplicatedStorage:WaitForChild("Slimes")
+local Events = require(Map:WaitForChild("BiomeEventConfig"))
 local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
 
@@ -9461,6 +12059,9 @@ local chunks = {}
 local lastAttack = {}
 local playerSegment = {}
 local retired = {}
+local waiting = {}
+local sliding = {}
+local nextSlide = 0
 
 local function segmentAt(z)
 	return math.max(math.floor(z / (Config.ChunkLength * Config.ChunksPerBiome)), 0)
@@ -9561,10 +12162,55 @@ local function spawnSlime(index, record, avoid)
 			lastTouch = 0,
 		}
 		hop(slime, position, position, -1, 0.5, 0)
-		config.Parent = folder
-		alive[slime] = true
+		if biome == "Snowfield" then
+			slime.side = if position.X >= center.X then 1 else -1
+			waiting[slime] = true
+		else
+			config.Parent = folder
+			alive[slime] = true
+		end
 		record.count += 1
 		return
+	end
+end
+
+local function discardPending(match)
+	for _, list in { waiting, sliding } do
+		for slime in list do
+			if match(slime) then
+				list[slime] = nil
+				slime.record.count -= 1
+				slime.config:Destroy()
+			end
+		end
+	end
+end
+
+local function landslides(targets, now)
+	for slime, finish in sliding do
+		if now >= finish then
+			sliding[slime] = nil
+			alive[slime] = true
+			slime.nextHop = now + 0.5
+		end
+	end
+	if now < nextSlide then
+		return
+	end
+	for slime in waiting do
+		for _, entry in targets do
+			if flat(entry.root.Position - slime.home).Magnitude < Events.SlideRange then
+				local config = slime.config
+				local start = now + Events.SlideDelay
+				config:SetAttribute("SlideFrom", slime.home + Vector3.new(slime.side * 24, 17, rng:NextNumber(-7, 7)))
+				config:SetAttribute("SlideStart", start)
+				config.Parent = folder
+				waiting[slime] = nil
+				sliding[slime] = start + Events.SlideTime
+				nextSlide = now + 0.4
+				return
+			end
+		end
 	end
 end
 
@@ -9616,6 +12262,23 @@ local function kill(slime, floor, now)
 	task.delay(1.5, slime.config.Destroy, slime.config)
 end
 
+local function reward(slime, floor, attacker)
+	local bonus = math.floor(slime.config:GetAttribute("MaxHealth") / 75)
+	CoinService.drop(attacker, floor, rng:NextInteger(1, 3) + bonus)
+end
+
+local function burn(slime, amount, attacker)
+	slime.health = math.max(slime.health - amount, 0)
+	slime.config:SetAttribute("Health", slime.health)
+	if slime.health <= 0 then
+		local now = workspace:GetServerTimeNow()
+		local current = SlimeMotion.sample(slime.config, now)
+		local floor = ground(current.X, current.Z) or slime.config:GetAttribute("To")
+		kill(slime, floor, now)
+		reward(slime, floor, attacker)
+	end
+end
+
 local function damage(slime, amount, source, attacker, knock)
 	slime.health = math.max(slime.health - amount, 0)
 	local config = slime.config
@@ -9626,8 +12289,7 @@ local function damage(slime, amount, source, attacker, knock)
 
 	if slime.health <= 0 then
 		kill(slime, floor, now)
-		local bonus = math.floor(config:GetAttribute("MaxHealth") / 75)
-		CoinService.drop(attacker, floor, rng:NextInteger(1, 3) + bonus)
+		reward(slime, floor, attacker)
 		return
 	end
 
@@ -9635,7 +12297,6 @@ local function damage(slime, amount, source, attacker, knock)
 	away = if away.Magnitude > 0.1 then away.Unit else Vector3.zero
 	knock = knock or 3
 	local to = floor
-	-- Try the full distance first, then shorter ones near walls and water.
 	for _, share in { 1, 0.6, 0.3 } do
 		local spot = ground(floor.X + away.X * knock * share, floor.Z + away.Z * knock * share)
 		if spot and reachable(floor, spot) then
@@ -9649,7 +12310,6 @@ end
 
 attack.OnServerEvent:Connect(function(player)
 	local now = os.clock()
-	-- The server sets this attribute, so a client cannot fake its weapon.
 	local weapon = WeaponConfig.get(player:GetAttribute("Weapon"))
 	local stats = weapon or WeaponConfig.Fists
 	if now < (lastAttack[player] or 0) then
@@ -9664,10 +12324,8 @@ attack.OnServerEvent:Connect(function(player)
 		return
 	end
 
-	-- Every client animates this swing for itself, which keeps the trail smooth.
 	character:SetAttribute("Swing", now)
 
-	-- The blow lands partway through the animation.
 	task.delay(WeaponAnimations.duration(stats.speed) * WeaponAnimations.HIT, function()
 		if not root.Parent or humanoid.Health <= 0 then
 			return
@@ -9691,11 +12349,13 @@ attack.OnServerEvent:Connect(function(player)
 			if count >= stats.targets then
 				break
 			end
-			-- The nearest slime is always hit; extra ones must be in front.
 			if index == 1 or hit.ahead then
 				count += 1
 				hit.slime.config:SetAttribute("WeaponHit", workspace:GetServerTimeNow())
 				damage(hit.slime, stats.damage, root.Position, player, stats.knock)
+				if alive[hit.slime] then
+					AbilityCombat.ignite(player, hit.slime)
+				end
 			end
 		end
 	end)
@@ -9723,6 +12383,9 @@ local function manageChunks(targets)
 					remove(slime)
 				end
 			end
+			discardPending(function(slime)
+				return slime.record == record
+			end)
 			chunks[index] = nil
 		end
 	end
@@ -9764,6 +12427,9 @@ local function trackBiomes(targets, now)
 			continue
 		end
 		retired[segment] = true
+		discardPending(function(slime)
+			return segmentAt(slime.home.Z) == segment
+		end)
 		for slime in alive do
 			if segmentAt(slime.home.Z) == segment then
 				local current = SlimeMotion.sample(slime.config, now)
@@ -9786,13 +12452,16 @@ Players.PlayerRemoving:Connect(function(player)
 end)
 
 local nextManage = 0
-local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt }
+local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt, burn = burn }
 
 while true do
 	local now = workspace:GetServerTimeNow()
 	local targets = roots()
 	trackBiomes(targets, now)
 	PetCombat.step(targets, now, world)
+	AbilityCombat.step(now, world)
+	BiomeEvents.step(seed, targets, now, world)
+	landslides(targets, now)
 
 	if now >= nextManage then
 		nextManage = now + 1
@@ -9809,7 +12478,7 @@ while true do
 				local offset = entry.root.Position - position
 				if flat(offset).Magnitude < slime.radius + 1.2 and math.abs(offset.Y) < 5 then
 					slime.lastTouch = now
-					entry.humanoid:TakeDamage(CONTACT_DAMAGE)
+					AbilityCombat.hurt(entry.humanoid, CONTACT_DAMAGE)
 				end
 			end
 		end
@@ -9824,7 +12493,7 @@ end
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="109">
+    <Item class="Folder" referent="119">
       <Properties>
         <string name="Name">Coins</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9846,7 +12515,7 @@ end
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">30fd29ac379e5e80cb1b1f7c00000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="110">
+      <Item class="ModuleScript" referent="120">
         <Properties>
           <string name="Name">CoinService</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10048,7 +12717,7 @@ return CoinService
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="111">
+    <Item class="Folder" referent="121">
       <Properties>
         <string name="Name">Pets</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10070,7 +12739,7 @@ return CoinService
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7993b3548666b5b9cb1b207000000000</UniqueId>
       </Properties>
-      <Item class="Script" referent="112">
+      <Item class="Script" referent="122">
         <Properties>
           <string name="Name">PetServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10293,7 +12962,7 @@ end)
           <UniqueId name="UniqueId">056044dce99f3d38cb1b207000000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="113">
+      <Item class="ModuleScript" referent="123">
         <Properties>
           <string name="Name">PetCombat</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10532,7 +13201,7 @@ return PetCombat
           <UniqueId name="UniqueId">0b234df6be39a79acb1b27bd00000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="114">
+      <Item class="ModuleScript" referent="124">
         <Properties>
           <string name="Name">PetState</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10579,7 +13248,7 @@ return PetState
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="115">
+    <Item class="Folder" referent="125">
       <Properties>
         <string name="Name">Weapons</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10601,7 +13270,7 @@ return PetState
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">29c25e3ac98847c2cb1b286600000001</UniqueId>
       </Properties>
-      <Item class="Script" referent="116">
+      <Item class="Script" referent="126">
         <Properties>
           <string name="Name">WeaponServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10795,8 +13464,388 @@ end)
         </Properties>
       </Item>
     </Item>
+    <Item class="Folder" referent="127">
+      <Properties>
+        <string name="Name">Abilities</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">3f2311db564b8ef8cb1bd75800000001</UniqueId>
+      </Properties>
+      <Item class="ModuleScript" referent="128">
+        <Properties>
+          <string name="Name">AbilityCombat</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Abilities"):WaitForChild("AbilityConfig"))
+local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
+
+local use = Instance.new("RemoteEvent")
+use.Name = "UseAbility"
+use.Parent = ReplicatedStorage
+
+local effect = Instance.new("RemoteEvent")
+effect.Name = "AbilityEffect"
+effect.Parent = ReplicatedStorage
+
+local AbilityCombat = {}
+
+local world = nil
+local ready = {}
+
+local function fireStats(player)
+	local character = player.Character
+	if not character or (character:GetAttribute("FireUntil") or 0) <= workspace:GetServerTimeNow() then
+		return nil
+	end
+	return character:GetAttribute("FireDamage")
+end
+
+local casts = {}
+
+function casts.Heal(player, character, root, humanoid, ability, level)
+	if humanoid.Health >= humanoid.MaxHealth then
+		return false
+	end
+	humanoid.Health = math.min(humanoid.Health + ability.amount[level], humanoid.MaxHealth)
+	effect:FireAllClients("Heal", root.Position, 4, player)
+	return true
+end
+
+function casts.Shield(player, character, root, humanoid, ability, level, now)
+	character:SetAttribute("ShieldHealth", ability.amount[level])
+	character:SetAttribute("ShieldUntil", now + ability.duration[level])
+	return true
+end
+
+function casts.Shockwave(player, character, root, humanoid, ability, level, now)
+	if not world then
+		return false
+	end
+	local radius = ability.radius[level]
+	local hits = {}
+	for slime in world.alive do
+		local offset = SlimeMotion.sample(slime.config, now) - root.Position
+		if Vector3.new(offset.X, 0, offset.Z).Magnitude - slime.radius < radius and math.abs(offset.Y) < 10 then
+			table.insert(hits, slime)
+		end
+	end
+	for _, slime in hits do
+		world.damage(slime, ability.amount[level], root.Position, player, ability.knock[level])
+	end
+	effect:FireAllClients("Shockwave", root.Position, radius, player)
+	return true
+end
+
+function casts.Fire(player, character, root, humanoid, ability, level, now)
+	character:SetAttribute("FireDamage", ability.amount[level])
+	character:SetAttribute("FireUntil", now + ability.duration[level])
+	return true
+end
+
+use.OnServerEvent:Connect(function(player, slot)
+	if slot ~= 1 and slot ~= 2 then
+		return
+	end
+	local id = Config.slots(player)[slot]
+	local ability = id and Config.get(id)
+	local level = ability and Config.levels(player)[id]
+	if not level then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	ready[player] = ready[player] or {}
+	if now < (ready[player][id] or 0) then
+		return
+	end
+	if casts[id](player, character, root, humanoid, ability, level, now) then
+		ready[player][id] = now + ability.cooldown[level]
+		player:SetAttribute("Cooldown_" .. id, ready[player][id])
+	end
+end)
+
+function AbilityCombat.hurt(humanoid, amount)
+	local character = humanoid.Parent
+	if character and (character:GetAttribute("ShieldUntil") or 0) > workspace:GetServerTimeNow() then
+		local left = character:GetAttribute("ShieldHealth") or 0
+		local blocked = math.min(left, amount)
+		amount -= blocked
+		character:SetAttribute("ShieldHealth", left - blocked)
+		if left - blocked <= 0 then
+			character:SetAttribute("ShieldUntil", 0)
+		end
+	end
+	if amount > 0 then
+		humanoid:TakeDamage(amount)
+	end
+end
+
+function AbilityCombat.ignite(player, slime)
+	local damage = fireStats(player)
+	if not damage then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	local burn = slime.burn
+	if not burn then
+		burn = { nextTick = now + Config.BurnTick }
+		slime.burn = burn
+	end
+	burn.ticks = math.floor(Config.BurnTime / Config.BurnTick)
+	burn.damage = damage
+	burn.player = player
+	slime.config:SetAttribute("Burning", true)
+end
+
+function AbilityCombat.step(now, current)
+	world = current
+	for slime in current.alive do
+		local burn = slime.burn
+		if burn and now >= burn.nextTick then
+			burn.nextTick += Config.BurnTick
+			burn.ticks -= 1
+			if burn.ticks <= 0 then
+				slime.burn = nil
+				slime.config:SetAttribute("Burning", false)
+			end
+			current.burn(slime, burn.damage, burn.player)
+		end
+	end
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	ready[player] = nil
+end)
+
+return AbilityCombat
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">40681e42eb164be3cb1bd75800000004</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="129">
+        <Properties>
+          <string name="Name">AbilityServer</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local CoinService = require(ServerScriptService:WaitForChild("Coins"):WaitForChild("CoinService"))
+local Config = require(ReplicatedStorage:WaitForChild("Abilities"):WaitForChild("AbilityConfig"))
+
+local storeOk, store = pcall(function()
+	return DataStoreService:GetDataStore("PlayerAbilities_v1")
+end)
+if not storeOk then
+	store = nil
+end
+
+local buy = Instance.new("RemoteFunction")
+buy.Name = "BuyAbility"
+buy.Parent = ReplicatedStorage
+
+local assign = Instance.new("RemoteEvent")
+assign.Name = "SlotAbility"
+assign.Parent = ReplicatedStorage
+
+local sessions = {}
+
+local function publish(player, session)
+	local list = {}
+	for id, level in session.levels do
+		table.insert(list, `{id}:{level}`)
+	end
+	table.sort(list)
+	player:SetAttribute("Abilities", table.concat(list, ";"))
+	player:SetAttribute("Hotbar", table.concat(session.slots, ";"))
+end
+
+local function save(player)
+	local session = sessions[player]
+	if not session or not store or not session.dirty then
+		return
+	end
+	session.dirty = false
+	local ok, problem = pcall(function()
+		store:UpdateAsync("p" .. player.UserId, function(old)
+			local levels = old and old.levels or {}
+			for id, level in session.levels do
+				levels[id] = math.max(levels[id] or 0, level)
+			end
+			return { levels = levels, slots = session.slots }
+		end)
+	end)
+	if not ok then
+		session.dirty = true
+		warn("Ability save failed: " .. tostring(problem))
+	end
+end
+
+local function join(player)
+	if sessions[player] then
+		return
+	end
+	local session = { levels = { Heal = 1 }, slots = table.clone(Config.DefaultSlots), loaded = not store }
+	sessions[player] = session
+	publish(player, session)
+	local attempt = 0
+	while not session.loaded and player.Parent do
+		attempt += 1
+		local ok, data = pcall(function()
+			return store:GetAsync("p" .. player.UserId)
+		end)
+		if ok then
+			if data then
+				session.levels = data.levels or {}
+				session.levels.Heal = math.max(session.levels.Heal or 0, 1)
+				session.slots = data.slots or session.slots
+			end
+			session.loaded = true
+			publish(player, session)
+		else
+			task.wait(math.min(attempt * 2, 30))
+		end
+	end
+end
+
+local function place(session, id)
+	if table.find(session.slots, id) then
+		return
+	end
+	for index = 1, Config.SlotCount do
+		if session.slots[index] == "" then
+			session.slots[index] = id
+			return
+		end
+	end
+	for index = 1, Config.SlotCount do
+		if not session.levels[session.slots[index]] then
+			session.slots[index] = id
+			return
+		end
+	end
+end
+
+buy.OnServerInvoke = function(player, id)
+	local session = sessions[player]
+	local ability = type(id) == "string" and Config.get(id)
+	if not ability then
+		return false, "Unknown ability"
+	end
+	if not session or not session.loaded then
+		return false, "Please wait"
+	end
+	local level = (session.levels[id] or 0) + 1
+	if level > Config.MaxLevel then
+		return false, "Max level"
+	end
+	if not CoinService.spend(player, Config.cost(ability, level)) then
+		return false, "Not enough coins"
+	end
+	session.levels[id] = level
+	place(session, id)
+	session.dirty = true
+	publish(player, session)
+	task.spawn(save, player)
+	return true
+end
+
+assign.OnServerEvent:Connect(function(player, id, slot)
+	local session = sessions[player]
+	if not session or type(id) ~= "string" or not session.levels[id] then
+		return
+	end
+	if slot ~= 1 and slot ~= 2 then
+		return
+	end
+	local previous = table.find(session.slots, id)
+	if previous then
+		session.slots[previous] = session.slots[slot]
+	end
+	session.slots[slot] = id
+	session.dirty = true
+	publish(player, session)
+end)
+
+Players.PlayerAdded:Connect(join)
+Players.PlayerRemoving:Connect(function(player)
+	save(player)
+	sessions[player] = nil
+end)
+for _, player in Players:GetPlayers() do
+	task.spawn(join, player)
+end
+
+task.spawn(function()
+	while true do
+		task.wait(60)
+		for player in sessions do
+			task.spawn(save, player)
+		end
+	end
+end)
+
+game:BindToClose(function()
+	for player in sessions do
+		save(player)
+	end
+end)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">796f3e9daca3a1bacb1bd75800000005</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
   </Item>
-  <Item class="ServerStorage" referent="117">
+  <Item class="ServerStorage" referent="130">
     <Properties>
       <string name="Name">ServerStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10809,7 +13858,7 @@ end)
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039c</UniqueId>
     </Properties>
-    <Item class="Folder" referent="118">
+    <Item class="Folder" referent="131">
       <Properties>
         <string name="Name">.build</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10831,7 +13880,7 @@ end)
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef1</UniqueId>
       </Properties>
-      <Item class="Script" referent="119">
+      <Item class="Script" referent="132">
         <Properties>
           <string name="Name">notes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10856,7 +13905,7 @@ end)
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef2</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="120">
+      <Item class="Script" referent="133">
         <Properties>
           <string name="Name">task</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10882,7 +13931,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       </Item>
     </Item>
   </Item>
-  <Item class="ServiceVisibilityService" referent="121">
+  <Item class="ServiceVisibilityService" referent="134">
     <Properties>
       <string name="Name">ServiceVisibilityService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10898,7 +13947,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <BinaryString name="VisibleServices"><![CDATA[AQAAAAIQAAAAVm9pY2VDaGF0U2VydmljZQ==]]></BinaryString>
     </Properties>
   </Item>
-  <Item class="Teams" referent="122">
+  <Item class="Teams" referent="135">
     <Properties>
       <string name="Name">Teams</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10912,7 +13961,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c0</UniqueId>
     </Properties>
   </Item>
-  <Item class="TestService" referent="123">
+  <Item class="TestService" referent="136">
     <Properties>
       <string name="Name">TestService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10935,7 +13984,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c1</UniqueId>
     </Properties>
   </Item>
-  <Item class="UGCAvatarService" referent="124">
+  <Item class="UGCAvatarService" referent="137">
     <Properties>
       <string name="Name">UGCAvatarService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10949,7 +13998,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c2</UniqueId>
     </Properties>
   </Item>
-  <Item class="VideoService" referent="125">
+  <Item class="VideoService" referent="138">
     <Properties>
       <string name="Name">VideoService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10963,7 +14012,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003e7</UniqueId>
     </Properties>
   </Item>
-  <Item class="VoiceChatService" referent="126">
+  <Item class="VoiceChatService" referent="139">
     <Properties>
       <string name="Name">VoiceChatService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10981,7 +14030,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <token name="UseAudioApi">2</token>
     </Properties>
   </Item>
-  <Item class="BranchService" referent="127">
+  <Item class="BranchService" referent="140">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10997,7 +14046,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000edd</UniqueId>
     </Properties>
   </Item>
-  <Item class="PermissionsService" referent="128">
+  <Item class="PermissionsService" referent="141">
     <Properties>
       <string name="Name">PermissionsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>

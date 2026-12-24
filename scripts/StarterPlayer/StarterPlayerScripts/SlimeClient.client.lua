@@ -6,6 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 local Map = ReplicatedStorage:WaitForChild("Map")
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local Slimes = ReplicatedStorage:WaitForChild("Slimes")
+local Events = require(Map:WaitForChild("BiomeEventConfig"))
 local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
 
@@ -28,19 +29,41 @@ folder.Parent = workspace
 local templates = {}
 local shardTemplate
 
-local ok, message = pcall(function()
-	for biome, kinds in SlimeKinds do
-		templates[biome] = {}
-		for index, kind in kinds do
+local function blob(color)
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = color
+	part.Size = Vector3.new(5.5, 3.6, 5.5)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = part
+	return part
+end
+
+for biome, kinds in SlimeKinds do
+	templates[biome] = {}
+	for index, kind in kinds do
+		local ok, result = pcall(function()
 			local rng = Random.new(index * 131)
 			local triangles = {}
 			addBody(triangles, rng, kind.color)
 			addFace(triangles, rng)
 			accessories[kind.accessory](triangles, rng, kind.accent)
-			templates[biome][index] = meshTemplate(triangles, true)
+			return (meshTemplate(triangles, true))
+		end)
+		if not ok then
+			warn("Slime mesh unavailable: " .. tostring(result))
 		end
+		templates[biome][index] = if ok then result else blob(kind.color)
 	end
+end
 
+local shardOk, shardResult = pcall(function()
 	local points = { Vector3.xAxis, -Vector3.xAxis, Vector3.yAxis, -Vector3.yAxis, Vector3.zAxis, -Vector3.zAxis }
 	local shard = {}
 	for _, x in { 1, 2 } do
@@ -54,12 +77,18 @@ local ok, message = pcall(function()
 			end
 		end
 	end
-	shardTemplate = meshTemplate(shard, false)
+	return (meshTemplate(shard, false))
 end)
+shardTemplate = if shardOk then shardResult else blob(WHITE)
 
-if not ok then
-	warn("Slime meshes unavailable: " .. tostring(message))
-	return
+local function petPart(kind, face, ghost)
+	local ok, result = pcall(function()
+		return (SlimeModel.pet(kind, face, ghost))
+	end)
+	if ok then
+		return result
+	end
+	return blob(if ghost then rgb(170, 170, 176) else kind.color)
 end
 
 local random = Random.new()
@@ -228,7 +257,7 @@ local function styleBar(gui, ghost)
 end
 
 local function setGhost(visual, ghost)
-	local part = SlimeModel.pet(visual.kind, visual.face, ghost)
+	local part = petPart(visual.kind, visual.face, ghost)
 	part.Transparency = if ghost then GHOST else 0
 	part.CFrame = visual.part.CFrame
 	part.Size = Vector3.zero
@@ -249,7 +278,6 @@ local floorParams = RaycastParams.new()
 floorParams.FilterType = Enum.RaycastFilterType.Include
 floorParams.FilterDescendantsInstances = { workspace:WaitForChild("Trail") }
 
--- A puddle of slime that lies flat on the ground, then shrinks away.
 local function puddle(position, color)
 	local hit = workspace:Raycast(position + UP * 6, -UP * 20, floorParams)
 	if not hit then
@@ -266,7 +294,6 @@ local function puddle(position, color)
 	part.Material = Enum.Material.SmoothPlastic
 	part.Color = color
 	part.Size = Vector3.new(0.12, 0.2, 0.2)
-	-- A cylinder's flat faces point along X, so turn X to the ground's normal.
 	local side = hit.Normal:Cross(Vector3.zAxis).Unit
 	part.CFrame = CFrame.fromMatrix(hit.Position + hit.Normal * 0.08, hit.Normal, side)
 	part.Parent = folder
@@ -316,7 +343,7 @@ local function add(slime)
 	end
 	local kind = SlimeKinds[biome][index]
 	local face = slime:GetAttribute("Face")
-	local part = if pet then SlimeModel.pet(kind, face, false) else template:Clone()
+	local part = if pet then petPart(kind, face, false) else template:Clone()
 	local size = part.Size
 	local scale = slime:GetAttribute("Scale")
 	local gui, fill = healthBar(part)
@@ -330,6 +357,8 @@ local function add(slime)
 
 	visuals[slime] = {
 		part = part,
+		tint = part.Color,
+		shown = 1,
 		stopFollowing = stopFollowing,
 		gui = gui,
 		fill = fill,
@@ -396,7 +425,9 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 		end
 	end
 	visual.health = health
-	visual.fill.Size = UDim2.fromScale(if visual.pet and dead then 1 else health / slime:GetAttribute("MaxHealth"), 1)
+	local target = if visual.pet and dead then 1 else health / slime:GetAttribute("MaxHealth")
+	visual.shown += (target - visual.shown) * (1 - math.exp(-12 * dt))
+	visual.fill.Size = UDim2.fromScale(visual.shown, 1)
 	visual.fill.Visible = health > 0 or (visual.pet and dead)
 
 	if visual.pet then
@@ -441,6 +472,33 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 		visual.part.CFrame = CFrame.lookAlong(position + UP * visual.baseSize.Y * 0.4, visual.facing)
 		return
 	end
+
+	if not visual.pet then
+		visual.part.Color = if slime:GetAttribute("Burning") then visual.tint:Lerp(BLACK, 0.32) else visual.tint
+	end
+
+	local slideStart = slime:GetAttribute("SlideStart")
+	if slideStart and now < slideStart + Events.SlideTime then
+		local from, to = slime:GetAttribute("SlideFrom"), slime:GetAttribute("To")
+		local t = math.max(now - slideStart, 0) / Events.SlideTime
+		local here = Events.slide(from, to, t)
+		local ahead = Events.slide(from, to, t + 0.05)
+		local grow = math.clamp((now - slideStart) / 0.3, 0, 1)
+		local size = visual.baseSize * grow
+		local downhill = (to - from) * Vector3.new(1, 0, 1)
+		if downhill.Magnitude > 0.1 then
+			visual.facing = downhill.Unit
+		end
+		local tilt = math.clamp(math.atan2(ahead.Y - here.Y, ((ahead - here) * Vector3.new(1, 0, 1)).Magnitude + 0.01), -0.9, 0)
+		visual.part.Size = size
+		visual.part.CFrame = CFrame.lookAlong(here + UP * (size.Y / 2), visual.facing) * CFrame.Angles(tilt, 0, math.sin(clock * 14 + visual.phase) * 0.12)
+		visual.gui.StudsOffsetWorldSpace = UP * (size.Y / 2 + 0.8)
+		visual.gui.Enabled = grow > 0.5
+		visual.born = 0
+		visual.landed = clock
+		return
+	end
+	visual.gui.Enabled = true
 
 	if airborne ~= visual.airborne then
 		visual.airborne = airborne

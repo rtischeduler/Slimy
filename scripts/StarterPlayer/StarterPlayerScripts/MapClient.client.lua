@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Map = ReplicatedStorage:WaitForChild("Map")
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local Config = require(Map:WaitForChild("MapConfig"))
 
 while not ReplicatedStorage:GetAttribute("MapSeed") do
 	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
@@ -182,8 +183,22 @@ for _, model in trail:GetChildren() do
 	table.insert(queue, model)
 end
 
+local function nearest()
+	local camera = workspace.CurrentCamera
+	local z = if camera then camera.CFrame.Position.Z else 0
+	local best, closest = nil, math.huge
+	for order, model in queue do
+		local middle = ((model:GetAttribute("Index") or 0) + 0.5) * Config.ChunkLength
+		local distance = math.abs(middle - z)
+		if distance < closest then
+			best, closest = order, distance
+		end
+	end
+	return best and table.remove(queue, best)
+end
+
 while true do
-	local model = table.remove(queue, 1)
+	local model = nearest()
 	if model then
 		if model.Parent == trail then
 			build(model)
