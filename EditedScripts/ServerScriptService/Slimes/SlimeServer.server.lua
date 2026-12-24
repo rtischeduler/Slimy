@@ -1,0 +1,401 @@
+local Players = game:GetService("Players")
+local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
+local CoinService = require(game:GetService("ServerScriptService"):WaitForChild("Coins"):WaitForChild("CoinService"))
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local Config = require(Map:WaitForChild("MapConfig"))
+local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local Slimes = ReplicatedStorage:WaitForChild("Slimes")
+local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
+local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
+
+local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
+local WeaponAnimations = require(ReplicatedStorage.Weapons:WaitForChild("WeaponAnimations"))
+
+while not ReplicatedStorage:GetAttribute("MapSeed") do
+	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
+end
+
+local seed = ReplicatedStorage:GetAttribute("MapSeed")
+local trail = workspace:WaitForChild("Trail")
+
+local PER_CHUNK = 6
+local SIZE = 0.8
+local RESPAWN_TIME = 20
+local SAFE_Z = 100
+local SIGHT = 45
+local CONTACT_DAMAGE = 8
+local CONTACT_COOLDOWN = 1
+local WINDUP = 0.18
+
+local folder = Instance.new("Folder")
+folder.Name = "Slimes"
+folder.Parent = workspace
+
+local attack = Instance.new("RemoteEvent")
+attack.Name = "SlimeAttack"
+attack.Parent = ReplicatedStorage
+
+local rng = Random.new()
+local alive = {}
+local chunks = {}
+local lastAttack = {}
+local playerSegment = {}
+local retired = {}
+
+local function segmentAt(z)
+	return math.max(math.floor(z / (Config.ChunkLength * Config.ChunksPerBiome)), 0)
+end
+
+local params = RaycastParams.new()
+params.FilterType = Enum.RaycastFilterType.Include
+params.FilterDescendantsInstances = { trail }
+
+local function ground(x, z)
+	local result = workspace:Raycast(Vector3.new(x, 200, z), Vector3.new(0, -240, 0), params)
+	if result and result.Instance:IsA("WedgePart") and result.Position.Y >= 0.6 then
+		return result.Position
+	end
+	return nil
+end
+
+local function reachable(from, to)
+	if math.abs(to.Y - from.Y) > 6 then
+		return false
+	end
+	local lift = Vector3.new(0, 2, 0)
+	local result = workspace:Raycast(from + lift, to - from, params)
+	return not result or result.Instance:IsA("WedgePart")
+end
+
+local function roots()
+	local list = {}
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if root and humanoid and humanoid.Health > 0 then
+			table.insert(list, { player = player, root = root, humanoid = humanoid })
+		end
+	end
+	return list
+end
+
+local function flat(vector)
+	return Vector3.new(vector.X, 0, vector.Z)
+end
+
+local function hop(slime, from, to, delay, duration, height)
+	local config = slime.config
+	config:SetAttribute("From", from)
+	config:SetAttribute("To", to)
+	config:SetAttribute("HopTime", duration)
+	config:SetAttribute("HopHeight", height)
+	config:SetAttribute("HopStart", workspace:GetServerTimeNow() + delay)
+end
+
+local function spawnSlime(index, record, avoid)
+	for _ = 1, 12 do
+		local z = index * Config.ChunkLength + rng:NextNumber(8, Config.ChunkLength - 8)
+		if z < SAFE_Z or retired[segmentAt(z)] then
+			continue
+		end
+		local center, width = MapGenerator.trailAt(seed, z)
+		local x = math.clamp(center.X + rng:NextNumber(-width - 22, width + 22), -90, 90)
+		local position = ground(x, z)
+		if not position then
+			continue
+		end
+		local near = false
+		for _, entry in avoid do
+			if (entry.root.Position - position).Magnitude < 50 then
+				near = true
+				break
+			end
+		end
+		if near then
+			continue
+		end
+
+		local biome = MapGenerator.biomeName(seed, z)
+		local list = SlimeKinds[biome]
+		local choice = rng:NextInteger(1, #list)
+		local kind = list[choice]
+		local scale = kind.scale * SIZE * rng:NextNumber(0.85, 1.15)
+
+		local config = Instance.new("Configuration")
+		config.Name = "Slime"
+		config:SetAttribute("Biome", biome)
+		config:SetAttribute("Kind", choice)
+		config:SetAttribute("Scale", scale)
+		config:SetAttribute("MaxHealth", kind.health)
+		config:SetAttribute("Health", kind.health)
+		config:SetAttribute("Dead", false)
+
+		local slime = {
+			config = config,
+			record = record,
+			home = position,
+			radius = 2.7 * scale,
+			health = kind.health,
+			nextHop = workspace:GetServerTimeNow() + rng:NextNumber(0.5, 3),
+			lastTouch = 0,
+		}
+		hop(slime, position, position, -1, 0.5, 0)
+		config.Parent = folder
+		alive[slime] = true
+		record.count += 1
+		return
+	end
+end
+
+local function think(slime, now, targets)
+	local from = slime.config:GetAttribute("To")
+	local best, distance = nil, SIGHT
+	for _, entry in targets do
+		local d = flat(entry.root.Position - from).Magnitude
+		if d < distance and entry.root.Position.Z > SAFE_Z - 20 then
+			best, distance = entry, d
+		end
+	end
+
+	local goal
+	if best then
+		local offset = flat(best.root.Position - from)
+		local step = math.min(math.max(offset.Magnitude - slime.radius * 0.5, 0), 7)
+		goal = from + (if offset.Magnitude > 0.1 then offset.Unit * step else Vector3.zero)
+	else
+		goal = slime.home + Vector3.new(rng:NextNumber(-6, 6), 0, rng:NextNumber(-6, 6))
+	end
+
+	local to = ground(goal.X, goal.Z)
+	if not to or not reachable(from, to) then
+		local angle = rng:NextNumber(0, math.pi * 2)
+		to = ground(from.X + math.cos(angle) * 3, from.Z + math.sin(angle) * 3)
+		if not to or not reachable(from, to) then
+			to = from
+		end
+	end
+
+	local duration = if best then 0.55 else 0.65
+	hop(slime, from, to, WINDUP, duration, if best then 3.4 else 2.4)
+	slime.nextHop = now + WINDUP + duration + (if best then rng:NextNumber(0.3, 0.6) else rng:NextNumber(1.2, 3))
+end
+
+local function remove(slime)
+	alive[slime] = nil
+	slime.record.count -= 1
+	slime.config:Destroy()
+end
+
+local function kill(slime, floor, now)
+	alive[slime] = nil
+	slime.record.count -= 1
+	slime.record.nextRespawn = now + RESPAWN_TIME
+	hop(slime, floor, floor, -1, 0.5, 0)
+	slime.config:SetAttribute("Dead", true)
+	task.delay(1.5, slime.config.Destroy, slime.config)
+end
+
+local function damage(slime, amount, source, attacker, knock)
+	slime.health = math.max(slime.health - amount, 0)
+	local config = slime.config
+	local now = workspace:GetServerTimeNow()
+	local current = SlimeMotion.sample(config, now)
+	local floor = ground(current.X, current.Z) or config:GetAttribute("To")
+	config:SetAttribute("Health", slime.health)
+
+	if slime.health <= 0 then
+		kill(slime, floor, now)
+		local bonus = math.floor(config:GetAttribute("MaxHealth") / 75)
+		CoinService.drop(attacker, floor, rng:NextInteger(1, 3) + bonus)
+		return
+	end
+
+	local away = flat(floor - source)
+	away = if away.Magnitude > 0.1 then away.Unit else Vector3.zero
+	knock = knock or 3
+	local to = floor
+	-- Try the full distance first, then shorter ones near walls and water.
+	for _, share in { 1, 0.6, 0.3 } do
+		local spot = ground(floor.X + away.X * knock * share, floor.Z + away.Z * knock * share)
+		if spot and reachable(floor, spot) then
+			to = spot
+			break
+		end
+	end
+	hop(slime, floor, to, 0, 0.35, 1 + knock * 0.15)
+	slime.nextHop = now + 0.8
+end
+
+attack.OnServerEvent:Connect(function(player)
+	local now = os.clock()
+	-- The server sets this attribute, so a client cannot fake its weapon.
+	local weapon = WeaponConfig.get(player:GetAttribute("Weapon"))
+	local stats = weapon or WeaponConfig.Fists
+	if now < (lastAttack[player] or 0) then
+		return
+	end
+	lastAttack[player] = now + 1 / stats.speed - 0.03
+
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+
+	-- Every client animates this swing for itself, which keeps the trail smooth.
+	character:SetAttribute("Swing", now)
+
+	-- The blow lands partway through the animation.
+	task.delay(WeaponAnimations.duration(stats.speed) * WeaponAnimations.HIT, function()
+		if not root.Parent or humanoid.Health <= 0 then
+			return
+		end
+		local range = if weapon then weapon.range else stats.range
+		local hits = {}
+		local time = workspace:GetServerTimeNow()
+		for slime in alive do
+			local offset = SlimeMotion.sample(slime.config, time) - root.Position
+			local distance = flat(offset).Magnitude - slime.radius
+			if distance < range and math.abs(offset.Y) < 9 then
+				local ahead = flat(offset):Dot(root.CFrame.LookVector) >= 0
+				table.insert(hits, { slime = slime, distance = distance, ahead = ahead })
+			end
+		end
+		table.sort(hits, function(x, y)
+			return x.distance < y.distance
+		end)
+		local count = 0
+		for index, hit in hits do
+			if count >= stats.targets then
+				break
+			end
+			-- The nearest slime is always hit; extra ones must be in front.
+			if index == 1 or hit.ahead then
+				count += 1
+				hit.slime.config:SetAttribute("WeaponHit", workspace:GetServerTimeNow())
+				damage(hit.slime, stats.damage, root.Position, player, stats.knock)
+			end
+		end
+	end)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	lastAttack[player] = nil
+end)
+
+local function manageChunks(targets)
+	local wanted = {}
+	for _, entry in targets do
+		local current = math.max(math.floor(entry.root.Position.Z / Config.ChunkLength), 0)
+		for index = math.max(current - 1, 0), current + 3 do
+			if trail:FindFirstChild("Chunk" .. index) then
+				wanted[index] = true
+			end
+		end
+	end
+
+	for index, record in chunks do
+		if not wanted[index] or trail:FindFirstChild("Chunk" .. index) ~= record.model then
+			for slime in alive do
+				if slime.record == record then
+					remove(slime)
+				end
+			end
+			chunks[index] = nil
+		end
+	end
+
+	local now = workspace:GetServerTimeNow()
+	for index in wanted do
+		local record = chunks[index]
+		if not record then
+			record = { model = trail:FindFirstChild("Chunk" .. index), count = 0, nextRespawn = 0 }
+			chunks[index] = record
+			for _ = 1, PER_CHUNK do
+				spawnSlime(index, record, targets)
+			end
+		elseif record.count < PER_CHUNK and now >= record.nextRespawn then
+			record.nextRespawn = now + RESPAWN_TIME
+			spawnSlime(index, record, targets)
+		end
+	end
+end
+
+local function trackBiomes(targets, now)
+	local occupied, left, entered = {}, {}, {}
+	for _, entry in targets do
+		local segment = segmentAt(entry.root.Position.Z)
+		local previous = playerSegment[entry.player]
+		playerSegment[entry.player] = segment
+		occupied[segment] = true
+		if previous and previous ~= segment then
+			left[previous] = true
+		end
+		if retired[segment] then
+			retired[segment] = nil
+			entered[segment] = true
+		end
+	end
+
+	for segment in left do
+		if occupied[segment] then
+			continue
+		end
+		retired[segment] = true
+		for slime in alive do
+			if segmentAt(slime.home.Z) == segment then
+				local current = SlimeMotion.sample(slime.config, now)
+				kill(slime, ground(current.X, current.Z) or slime.config:GetAttribute("To"), now)
+			end
+		end
+	end
+
+	for index, record in chunks do
+		if entered[segmentAt(index * Config.ChunkLength)] then
+			for _ = record.count + 1, PER_CHUNK do
+				spawnSlime(index, record, targets)
+			end
+		end
+	end
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	playerSegment[player] = nil
+end)
+
+local nextManage = 0
+local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt }
+
+while true do
+	local now = workspace:GetServerTimeNow()
+	local targets = roots()
+	trackBiomes(targets, now)
+	PetCombat.step(targets, now, world)
+
+	if now >= nextManage then
+		nextManage = now + 1
+		manageChunks(targets)
+	end
+
+	for slime in alive do
+		if now >= slime.nextHop then
+			think(slime, now, targets)
+		end
+		local position = SlimeMotion.sample(slime.config, now)
+		if now - slime.lastTouch >= CONTACT_COOLDOWN then
+			for _, entry in targets do
+				local offset = entry.root.Position - position
+				if flat(offset).Magnitude < slime.radius + 1.2 and math.abs(offset.Y) < 5 then
+					slime.lastTouch = now
+					entry.humanoid:TakeDamage(CONTACT_DAMAGE)
+				end
+			end
+		end
+	end
+
+	task.wait(0.1)
+end
