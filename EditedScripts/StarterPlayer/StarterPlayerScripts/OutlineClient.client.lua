@@ -51,10 +51,9 @@ local function distanceTo(part, point)
 	return gap.Magnitude
 end
 
-local homes = setmetatable({}, { __mode = "k" })
-
 local function place(part, home, point)
-	homes[part] = home
+	-- Stored on the part itself, so it can always find its way back.
+	part:SetAttribute("Home", home.Name)
 	local band = bandAt(distanceTo(part, point))
 	local parent = if band then band.model else home
 	if part.Parent ~= parent then
@@ -126,7 +125,10 @@ while true do
 	end
 	for _, band in BANDS do
 		for _, part in band.model:GetChildren() do
-			place(part, homes[part], point)
+			local home = workspace:FindFirstChild(part:GetAttribute("Home"))
+			if home then
+				place(part, home, point)
+			end
 		end
 	end
 	for _, player in Players:GetPlayers() do
