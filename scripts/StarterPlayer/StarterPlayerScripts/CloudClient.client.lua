@@ -21,7 +21,7 @@ local VARIANTS = 5
 local IMAGE_WIDTH, IMAGE_HEIGHT = 32, 8
 local REPAINT_INTERVAL = 0.1
 
-local folder = Instance.new("Folder")
+local folder = Instance.new("Model")
 folder.Name = "Clouds"
 folder.Parent = workspace
 

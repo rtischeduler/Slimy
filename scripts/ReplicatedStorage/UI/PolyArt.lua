@@ -198,6 +198,19 @@ function icons.Shop(add)
 	gem(add, 50, 70, 11, 8, rgb(255, 204, 62))
 end
 
+-- A padlock with the Shift key's arrow on it.
+function icons.ShiftLock(add)
+	local steel = rgb(196, 208, 224)
+	add(stroke(31, 50, 31, 24, 12), steel)
+	add(stroke(30, 27, 43, 11, 12), steel:Lerp(WHITE, 0.3))
+	add(stroke(41, 12, 59, 12, 12), steel)
+	add(stroke(57, 11, 70, 27, 12), steel:Lerp(BLACK, 0.15))
+	add(stroke(69, 24, 69, 50, 12), steel:Lerp(BLACK, 0.15))
+	add({ { 22, 42 }, { 50, 42 }, { 50, 94 }, { 22, 94 }, { 14, 84 }, { 14, 52 } }, rgb(255, 206, 62))
+	add({ { 50, 42 }, { 78, 42 }, { 86, 52 }, { 86, 84 }, { 78, 94 }, { 50, 94 } }, rgb(232, 160, 32))
+	add({ { 50, 50 }, { 71, 70 }, { 60, 70 }, { 60, 86 }, { 40, 86 }, { 40, 70 }, { 29, 70 } }, rgb(255, 248, 232))
+end
+
 function icons.Meadow(add)
 	add(stroke(50, 50, 50, 94, 7), rgb(74, 168, 64))
 	split(add, { 82, 66 }, { 52, 88 }, { 64, 82 }, { 74, 92 }, rgb(112, 206, 70))

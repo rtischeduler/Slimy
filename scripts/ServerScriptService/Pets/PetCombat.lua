@@ -30,7 +30,7 @@ local function hop(pet, to, delay, duration, height, reverse)
 	local from = config:GetAttribute("To")
 	local now = workspace:GetServerTimeNow()
 	config:SetAttribute("Reverse", reverse == true)
-	config:SetAttribute("From", from)
+	SlimeMotion.begin(config, from)
 	config:SetAttribute("To", to)
 	config:SetAttribute("HopTime", duration)
 	config:SetAttribute("HopHeight", height)
@@ -78,7 +78,6 @@ local function create(player, root, value, segment)
 		MaxHealth = state.max,
 		Health = state.health,
 		Dead = state.dead,
-		From = position,
 		To = position,
 		HopTime = 0.2,
 		HopHeight = 0,

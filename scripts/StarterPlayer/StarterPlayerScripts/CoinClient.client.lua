@@ -28,7 +28,7 @@ gui.ScreenInsets = Enum.ScreenInsets.None
 gui.DisplayOrder = 5
 gui.Parent = playerGui
 
-local folder = Instance.new("Folder")
+local folder = Instance.new("Model")
 folder.Name = "CoinVisuals"
 folder.Parent = workspace
 
@@ -46,7 +46,7 @@ local function buildTemplate()
 		local angle = k / 10 * math.pi * 2
 		return Vector3.new(math.cos(angle) * radius, math.sin(angle) * radius, z)
 	end
-	local gold, edge, shine = rgb(255, 206, 62), rgb(224, 150, 30), rgb(255, 236, 140)
+	local gold, edge, shine = rgb(255, 206, 62), rgb(232, 160, 32), rgb(255, 236, 140)
 	for k = 0, 9 do
 		local n = k + 1
 		face(point(k, 1.1, -0.18), point(n, 1.1, -0.18), point(n, 1.1, 0.18), edge)
@@ -88,7 +88,8 @@ template.CanCollide = false
 template.CanTouch = false
 template.CanQuery = false
 template.CastShadow = false
-template.Material = Enum.Material.SmoothPlastic
+-- Neon ignores the sun and map shade, so coins stay bright everywhere.
+template.Material = Enum.Material.Neon
 
 local image = PolyArt.image(PolyArt.icon("Coin", 64))
 
@@ -96,7 +97,35 @@ local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Include
 params.FilterDescendantsInstances = { workspace:WaitForChild("Trail") }
 
+-- Each coin draws its own shadow, so it looks the same in sun or shade.
+local shadowTemplate = Instance.new("Part")
+shadowTemplate.Shape = Enum.PartType.Cylinder
+shadowTemplate.Anchored = true
+shadowTemplate.CanCollide = false
+shadowTemplate.CanTouch = false
+shadowTemplate.CanQuery = false
+shadowTemplate.CastShadow = false
+shadowTemplate.Material = Enum.Material.SmoothPlastic
+shadowTemplate.Color = Color3.new(0, 0, 0)
+
+local shadows = Instance.new("Folder")
+shadows.Name = "CoinShadows"
+shadows.Parent = workspace
+
 local coins = {}
+
+local function placeShadow(coin, position)
+	local normal = coin.normal
+	local floor = coin.floor
+	-- Follow the slope: find the ground plane's height under the coin.
+	local y = floor.Y - (normal.X * (position.X - floor.X) + normal.Z * (position.Z - floor.Z)) / math.max(normal.Y, 0.2)
+	local lift = math.clamp((position.Y - y - 1.6) / 4, 0, 1)
+	local size = 2 * (1 - lift * 0.45)
+	local side = normal:Cross(Vector3.zAxis).Unit
+	coin.shadow.Size = Vector3.new(0.05, size, size)
+	coin.shadow.Transparency = 0.55 + lift * 0.3
+	coin.shadow.CFrame = CFrame.fromMatrix(Vector3.new(position.X, y, position.Z) + normal * 0.06, normal, side)
+end
 local flying = 0
 
 local function render()
@@ -143,6 +172,7 @@ end
 
 local function remove(id)
 	coins[id].part:Destroy()
+	coins[id].shadow:Destroy()
 	coins[id] = nil
 end
 
@@ -154,8 +184,13 @@ remote.OnClientEvent:Connect(function(kind, id, position)
 		local part = template:Clone()
 		part.CFrame = CFrame.new(position + UP * 2)
 		part.Parent = folder
+		local shadow = shadowTemplate:Clone()
+		shadow.Parent = shadows
 		coins[id] = {
 			part = part,
+			shadow = shadow,
+			floor = if hit then hit.Position else position,
+			normal = if hit then hit.Normal else UP,
 			from = position + UP * 2,
 			rest = (if hit then hit.Position else position) + UP * 1.6,
 			born = os.clock(),
@@ -182,6 +217,7 @@ RunService.RenderStepped:Connect(function()
 			local goal = if root then root.Position else coin.start
 			local position = coin.start:Lerp(goal, t * t)
 			coin.part.CFrame = CFrame.new(position) * spin
+			coin.shadow.Transparency = 1
 			if t >= 1 then
 				flyToCounter(position)
 				remove(id)
@@ -199,6 +235,7 @@ RunService.RenderStepped:Connect(function()
 				end
 			end
 			coin.part.CFrame = CFrame.new(position) * spin
+			placeShadow(coin, position)
 		end
 	end
 end)

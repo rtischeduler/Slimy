@@ -15,6 +15,11 @@ local folder = Instance.new("Folder")
 folder.Name = "TrailVisuals"
 folder.Parent = workspace
 
+-- Trees, rocks and arches live apart from the ground so they can be outlined.
+local scenery = Instance.new("Model")
+scenery.Name = "Scenery"
+scenery.Parent = workspace
+
 local function meshPart(triangles, first, last)
 	local mesh = AssetService:CreateEditableMesh()
 	assert(mesh, "EditableMesh memory budget exceeded")
@@ -77,6 +82,24 @@ local function meshPart(triangles, first, last)
 	return part
 end
 
+local CELL = 36
+
+-- Groups whole props by where they stand, so near and far ones can be told apart.
+local function cells(decor, marks)
+	local grouped = {}
+	local first = 1
+	for _, last in marks do
+		if last >= first then
+			local point = decor[first][1]
+			local id = math.floor(point.X / CELL) .. "," .. math.floor(point.Z / CELL)
+			grouped[id] = grouped[id] or {}
+			table.move(decor, first, last, #grouped[id] + 1, grouped[id])
+			first = last + 1
+		end
+	end
+	return grouped
+end
+
 local function reveal(model)
 	local function show(part)
 		if part:IsA("WedgePart") then
@@ -95,26 +118,48 @@ local queue = {}
 local function build(model)
 	local data = MapGenerator.generate(seed, model:GetAttribute("Index"))
 	local triangles = data.terrain
-	table.move(data.decor, 1, #data.decor, #triangles + 1, triangles)
 
 	local group = Instance.new("Model")
 	group.Name = model.Name
+	local props = {}
+	local built = 0
+	local function add(list, parts)
+		for first = 1, #list, MAX_TRIANGLES do
+			table.insert(parts, meshPart(list, first, math.min(first + MAX_TRIANGLES - 1, #list)))
+			built += 1
+			if built % 4 == 0 then
+				task.wait()
+			end
+		end
+	end
+	local ground = {}
 	local ok, message = pcall(function()
-		for first = 1, #triangles, MAX_TRIANGLES do
-			meshPart(triangles, first, math.min(first + MAX_TRIANGLES - 1, #triangles)).Parent = group
-			task.wait()
+		add(triangles, ground)
+		for _, list in cells(data.decor, data.marks) do
+			add(list, props)
 		end
 	end)
 
+	if ok and model.Parent then
+		for _, part in ground do
+			part.Parent = group
+		end
+		group.Parent = folder
+		for _, part in props do
+			part.Parent = scenery
+		end
+		table.insert(props, group)
+		visuals[model] = props
+		return
+	end
+	for _, list in { ground, props, { group } } do
+		for _, item in list do
+			item:Destroy()
+		end
+	end
 	if not ok then
-		group:Destroy()
 		warn("Trail meshes unavailable, showing plain parts instead: " .. tostring(message))
 		reveal(model)
-	elseif model.Parent then
-		group.Parent = folder
-		visuals[model] = group
-	else
-		group:Destroy()
 	end
 end
 
@@ -126,7 +171,9 @@ end)
 
 trail.ChildRemoved:Connect(function(model)
 	if visuals[model] then
-		visuals[model]:Destroy()
+		for _, item in visuals[model] do
+			item:Destroy()
+		end
 		visuals[model] = nil
 	end
 end)

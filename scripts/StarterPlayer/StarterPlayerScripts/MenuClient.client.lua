@@ -107,12 +107,45 @@ end
 local builders = {}
 
 function builders.Inventory(body)
+	local holder = make("Frame", body, {
+		Position = UDim2.fromOffset(0, 38),
+		Size = UDim2.new(1, 0, 1, -38),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+	})
+	local pages, current = {}, 1
+	for index, name in { "Pets", "Weapons" } do
+		pages[index] = make("Frame", holder, {
+			Name = name .. "Page",
+			Position = UDim2.fromScale(index - 1, 0),
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+		})
+		local tab = make("TextButton", body, {
+			Position = UDim2.fromOffset(index * 130 - 111, 0),
+			Size = UDim2.fromOffset(122, 32),
+			BackgroundColor3 = rgb(84, 70, 110),
+			BorderSizePixel = 0,
+			Text = "",
+		})
+		make("UICorner", tab, { CornerRadius = UDim.new(0, 10) })
+		text(tab, name, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 22)
+		tab.Activated:Connect(function()
+			if current == index then
+				return
+			end
+			current = index
+			for order, page in pages do
+				TweenService:Create(page, TweenInfo.new(0.35, Enum.EasingStyle.Quint), { Position = UDim2.fromScale(order - index, 0) }):Play()
+			end
+		end)
+	end
 	for row = 0, 2 do
 		for column = 0, 5 do
-			slot(body, UDim2.fromOffset(19 + column * 83, 12 + row * 83), 72).Name = "PetSlot" .. (row * 6 + column + 1)
+			slot(pages[1], UDim2.fromOffset(19 + column * 83, 4 + row * 78), 72).Name = "PetSlot" .. (row * 6 + column + 1)
 		end
 	end
-	text(body, "0 pets", UDim2.fromOffset(300, 26), UDim2.new(0.5, 0, 1, -24), 20, CREAM).Name = "PetCount"
+	text(pages[1], "0 pets", UDim2.fromOffset(300, 26), UDim2.new(0.5, 0, 1, -22), 20, CREAM).Name = "PetCount"
 end
 
 function builders.Trade(body)
@@ -139,9 +172,11 @@ function builders.Shop(body)
 		}))
 		if column == 0 then
 			panel.Name = "PetsSlot"
+		elseif column == 1 then
+			panel.Name = "WeaponsSlot"
 		end
 	end
-	text(body, "Coming soon", UDim2.fromOffset(300, 30), UDim2.new(0.5, 0, 1, -30), 24, CREAM)
+	text(body, "Coming soon", UDim2.fromOffset(150, 30), UDim2.fromOffset(425, 126), 20, CREAM)
 end
 
 local menus = {

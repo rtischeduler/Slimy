@@ -542,6 +542,7 @@ function MapGenerator.generate(seed, index)
 	end
 
 	local decor = {}
+	local marks = {} -- where each prop ends in decor
 	local colliders = {}
 	local taken = {}
 	local biome = Biomes[MapGenerator.biomeName(seed, startZ + length / 2)]
@@ -596,6 +597,7 @@ function MapGenerator.generate(seed, index)
 						table.insert(taken, Vector3.new(x, y, z))
 						local base = Vector3.new(x, y - 0.7, z)
 						local width2, height = builders[entry.kind](decor, rng, base, entry.colors)
+						table.insert(marks, #decor)
 						if width2 then
 							table.insert(colliders, {
 								cframe = CFrame.new(base + UP * height / 2),
@@ -614,6 +616,7 @@ function MapGenerator.generate(seed, index)
 		local caves = Biomes.CrystalCaves
 		if rng:NextNumber() < share(caves, z) then
 			arch(decor, colliders, rng, seed, z, caves)
+			table.insert(marks, #decor)
 		end
 	end
 
@@ -624,6 +627,7 @@ function MapGenerator.generate(seed, index)
 			if rng:NextNumber() < 0.65 then
 				local x = center.X + edge * (width + 0.8)
 				blob(decor, rng, Vector3.new(x, heightAt(x, z) + 0.15, z), rng:NextNumber(0.45, 0.9), Color3.fromRGB(240, 226, 196), 0.25)
+				table.insert(marks, #decor)
 			end
 		end
 	end
@@ -631,6 +635,7 @@ function MapGenerator.generate(seed, index)
 	return {
 		terrain = terrain,
 		decor = decor,
+		marks = marks,
 		colliders = colliders,
 		water = biome.water,
 		ground = biome.ground[2],

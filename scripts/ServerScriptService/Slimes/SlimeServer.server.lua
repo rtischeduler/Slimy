@@ -10,6 +10,9 @@ local Slimes = ReplicatedStorage:WaitForChild("Slimes")
 local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
 
+local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
+local WeaponAnimations = require(ReplicatedStorage.Weapons:WaitForChild("WeaponAnimations"))
+
 while not ReplicatedStorage:GetAttribute("MapSeed") do
 	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
 end
@@ -24,9 +27,6 @@ local SAFE_Z = 100
 local SIGHT = 45
 local CONTACT_DAMAGE = 8
 local CONTACT_COOLDOWN = 1
-local ATTACK_DAMAGE = 25
-local ATTACK_COOLDOWN = 0.4
-local ATTACK_RANGE = 8
 local WINDUP = 0.18
 
 local folder = Instance.new("Folder")
@@ -88,7 +88,7 @@ end
 
 local function hop(slime, from, to, delay, duration, height)
 	local config = slime.config
-	config:SetAttribute("From", from)
+	SlimeMotion.begin(config, from)
 	config:SetAttribute("To", to)
 	config:SetAttribute("HopTime", duration)
 	config:SetAttribute("HopHeight", height)
@@ -198,7 +198,7 @@ local function kill(slime, floor, now)
 	task.delay(1.5, slime.config.Destroy, slime.config)
 end
 
-local function damage(slime, amount, source, attacker)
+local function damage(slime, amount, source, attacker, knock)
 	slime.health = math.max(slime.health - amount, 0)
 	local config = slime.config
 	local now = workspace:GetServerTimeNow()
@@ -214,21 +214,30 @@ local function damage(slime, amount, source, attacker)
 	end
 
 	local away = flat(floor - source)
-	away = if away.Magnitude > 0.1 then away.Unit * 3 else Vector3.zero
-	local to = ground(floor.X + away.X, floor.Z + away.Z)
-	if not to or not reachable(floor, to) then
-		to = floor
+	away = if away.Magnitude > 0.1 then away.Unit else Vector3.zero
+	knock = knock or 3
+	local to = floor
+	-- Try the full distance first, then shorter ones near walls and water.
+	for _, share in { 1, 0.6, 0.3 } do
+		local spot = ground(floor.X + away.X * knock * share, floor.Z + away.Z * knock * share)
+		if spot and reachable(floor, spot) then
+			to = spot
+			break
+		end
 	end
-	hop(slime, floor, to, 0, 0.3, 1.2)
-	slime.nextHop = now + 0.6
+	hop(slime, floor, to, 0, 0.35, 1 + knock * 0.15)
+	slime.nextHop = now + 0.8
 end
 
 attack.OnServerEvent:Connect(function(player)
 	local now = os.clock()
-	if now - (lastAttack[player] or 0) < ATTACK_COOLDOWN then
+	-- The server sets this attribute, so a client cannot fake its weapon.
+	local weapon = WeaponConfig.get(player:GetAttribute("Weapon"))
+	local stats = weapon or WeaponConfig.Fists
+	if now < (lastAttack[player] or 0) then
 		return
 	end
-	lastAttack[player] = now
+	lastAttack[player] = now + 1 / stats.speed - 0.03
 
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -237,18 +246,41 @@ attack.OnServerEvent:Connect(function(player)
 		return
 	end
 
-	local best, bestDistance = nil, ATTACK_RANGE
-	local time = workspace:GetServerTimeNow()
-	for slime in alive do
-		local offset = SlimeMotion.sample(slime.config, time) - root.Position
-		local distance = flat(offset).Magnitude - slime.radius
-		if distance < bestDistance and math.abs(offset.Y) < 9 then
-			best, bestDistance = slime, distance
+	-- Every client animates this swing for itself, which keeps the trail smooth.
+	character:SetAttribute("Swing", now)
+
+	-- The blow lands partway through the animation.
+	task.delay(WeaponAnimations.duration(stats.speed) * WeaponAnimations.HIT, function()
+		if not root.Parent or humanoid.Health <= 0 then
+			return
 		end
-	end
-	if best then
-		damage(best, ATTACK_DAMAGE, root.Position, player)
-	end
+		local range = if weapon then weapon.range else stats.range
+		local hits = {}
+		local time = workspace:GetServerTimeNow()
+		for slime in alive do
+			local offset = SlimeMotion.sample(slime.config, time) - root.Position
+			local distance = flat(offset).Magnitude - slime.radius
+			if distance < range and math.abs(offset.Y) < 9 then
+				local ahead = flat(offset):Dot(root.CFrame.LookVector) >= 0
+				table.insert(hits, { slime = slime, distance = distance, ahead = ahead })
+			end
+		end
+		table.sort(hits, function(x, y)
+			return x.distance < y.distance
+		end)
+		local count = 0
+		for index, hit in hits do
+			if count >= stats.targets then
+				break
+			end
+			-- The nearest slime is always hit; extra ones must be in front.
+			if index == 1 or hit.ahead then
+				count += 1
+				hit.slime.config:SetAttribute("WeaponHit", workspace:GetServerTimeNow())
+				damage(hit.slime, stats.damage, root.Position, player, stats.knock)
+			end
+		end
+	end)
 end)
 
 Players.PlayerRemoving:Connect(function(player)

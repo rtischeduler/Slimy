@@ -87,7 +87,7 @@ local ground = RaycastParams.new()
 ground.FilterType = Enum.RaycastFilterType.Include
 ground.FilterDescendantsInstances = { workspace:WaitForChild("Trail") }
 
-local stage = make("Folder", workspace, { Name = "PetJar" })
+local stage = make("Model", workspace, { Name = "PetJar" })
 
 local function flyToInventory(kind, face, world)
 	local button = playerGui.Menus:FindFirstChild("Dot", true).Parent

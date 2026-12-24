@@ -21,7 +21,7 @@ local DARK = rgb(28, 30, 44)
 local WHITE = rgb(255, 255, 255)
 local BLACK = rgb(0, 0, 0)
 
-local folder = Instance.new("Folder")
+local folder = Instance.new("Model")
 folder.Name = "SlimeVisuals"
 folder.Parent = workspace
 
@@ -242,6 +242,67 @@ local function setGhost(visual, ghost)
 	styleBar(visual.gui, ghost)
 end
 
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
+
+local floorParams = RaycastParams.new()
+floorParams.FilterType = Enum.RaycastFilterType.Include
+floorParams.FilterDescendantsInstances = { workspace:WaitForChild("Trail") }
+
+-- A puddle of slime that lies flat on the ground, then shrinks away.
+local function puddle(position, color)
+	local hit = workspace:Raycast(position + UP * 6, -UP * 20, floorParams)
+	if not hit then
+		return
+	end
+	local size = random:NextNumber(0.8, 1.8)
+	local part = Instance.new("Part")
+	part.Shape = Enum.PartType.Cylinder
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = color
+	part.Size = Vector3.new(0.12, 0.2, 0.2)
+	-- A cylinder's flat faces point along X, so turn X to the ground's normal.
+	local side = hit.Normal:Cross(Vector3.zAxis).Unit
+	part.CFrame = CFrame.fromMatrix(hit.Position + hit.Normal * 0.08, hit.Normal, side)
+	part.Parent = folder
+	TweenService:Create(part, TweenInfo.new(0.15, Enum.EasingStyle.Back), { Size = Vector3.new(0.12, size, size) }):Play()
+	TweenService:Create(part, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.In, 0, false, 1.2), {
+		Size = Vector3.new(0.12, 0.1, 0.1),
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(part, 2.2)
+end
+
+local function weaponHit(slime)
+	local visual = visuals[slime]
+	if not visual or not visual.part.Parent then
+		return
+	end
+	local flash = Instance.new("Highlight")
+	flash.FillColor = WHITE
+	flash.FillTransparency = 0
+	flash.OutlineColor = BLACK
+	flash.OutlineTransparency = 0
+	flash.DepthMode = Enum.HighlightDepthMode.Occluded
+	flash.Parent = visual.part
+	TweenService:Create(flash, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { FillTransparency = 1 }):Play()
+	Debris:AddItem(flash, 0.2)
+
+	local position = visual.part.Position
+	local radius = 2.7 * visual.scale
+	splash(position, visual.color, radius * 0.5, 12, 1.15)
+	for _ = 1, 5 do
+		local angle = random:NextNumber(0, math.pi * 2)
+		local reach = radius + random:NextNumber(0.3, 2.5)
+		puddle(position + Vector3.new(math.cos(angle) * reach, 0, math.sin(angle) * reach), visual.color)
+	end
+end
+
 local function add(slime)
 	local pet = slime:GetAttribute("Owner") ~= nil
 	if not pet and slime:GetAttribute("Dead") then
@@ -264,10 +325,12 @@ local function add(slime)
 	part.CFrame = CFrame.new(to)
 	part.Parent = folder
 
+	local stopFollowing = SlimeMotion.follow(slime)
 	local _, _, airborne = SlimeMotion.sample(slime, workspace:GetServerTimeNow())
 
 	visuals[slime] = {
 		part = part,
+		stopFollowing = stopFollowing,
 		gui = gui,
 		fill = fill,
 		color = SlimeKinds[biome][index].color,
@@ -289,6 +352,10 @@ local function add(slime)
 	}
 	if pet then
 		styleBar(gui, false)
+	else
+		slime:GetAttributeChangedSignal("WeaponHit"):Connect(function()
+			weaponHit(slime)
+		end)
 	end
 end
 
@@ -297,6 +364,7 @@ local slimeFolder = workspace:WaitForChild("Slimes")
 local function removeVisual(slime)
 	local visual = visuals[slime]
 	if visual then
+		visual.stopFollowing()
 		visual.part:Destroy()
 		visuals[slime] = nil
 	end
@@ -350,7 +418,7 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 		if visual.ghost then
 			local grow = math.min((clock - visual.born) / 0.4, 1)
 			local size = visual.baseSize * grow
-			local direction = (slime:GetAttribute("To") - slime:GetAttribute("From")) * Vector3.new(1, 0, 1)
+			local direction = (SlimeMotion.direction(slime)) * Vector3.new(1, 0, 1)
 			if direction.Magnitude > 0.2 then
 				visual.facing = direction.Unit
 			end
@@ -397,7 +465,7 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 	local since = clock - visual.hit
 	stretch += 0.3 * math.exp(-since * 10) * math.sin(since * 40)
 
-	local direction = slime:GetAttribute("To") - slime:GetAttribute("From")
+	local direction = SlimeMotion.direction(slime)
 	direction = Vector3.new(direction.X, 0, direction.Z)
 	if slime:GetAttribute("Reverse") then
 		direction = -direction
