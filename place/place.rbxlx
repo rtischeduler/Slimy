@@ -1589,8 +1589,1514 @@ end
           <UniqueId name="UniqueId">3d3905199b5f7941cb1aebae00000001</UniqueId>
         </Properties>
       </Item>
+      <Item class="LocalScript" referent="33">
+        <Properties>
+          <string name="Name">CloudClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local AssetService = game:GetService("AssetService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+
+while not ReplicatedStorage:GetAttribute("MapSeed") do
+	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
+end
+
+local seed = ReplicatedStorage:GetAttribute("MapSeed")
+
+local SPEED = 9
+local SPACING = 40
+local COUNT = 25
+local BEHIND = 460
+local LANE = 85
+local LOW, HIGH = 64, 88
+local VARIANTS = 5
+local IMAGE_WIDTH, IMAGE_HEIGHT = 32, 8
+local REPAINT_INTERVAL = 0.1
+
+local folder = Instance.new("Folder")
+folder.Name = "Clouds"
+folder.Parent = workspace
+
+local function cloudTriangles(variant)
+	local rng = Random.new(variant * 977)
+	local triangles = {}
+
+	local function puff(x, y, z, size)
+		MapGenerator.blob(triangles, rng, Vector3.new(x, y, z), size, Color3.new(1, 1, 1), 0.2)
+	end
+
+	puff(0, 1.5, -4, rng:NextNumber(8, 9.5))
+	puff(rng:NextNumber(-7, -5), 0, rng:NextNumber(-8, 0), rng:NextNumber(5, 6.5))
+	puff(rng:NextNumber(5, 7), 0, rng:NextNumber(-6, 2), rng:NextNumber(5, 6.5))
+	puff(rng:NextNumber(-2, 2), 0.5, rng:NextNumber(6, 8), rng:NextNumber(6, 7.5))
+	puff(rng:NextNumber(-3, 3), -0.5, rng:NextNumber(14, 16), rng:NextNumber(4, 5))
+	puff(rng:NextNumber(-3, 3), -1.2, rng:NextNumber(21, 23), rng:NextNumber(2.2, 3))
+
+	for _, tri in triangles do
+		for i = 1, 3 do
+			local p = tri[i]
+			tri[i] = Vector3.new(p.X, math.max(p.Y, -3), p.Z)
+		end
+	end
+
+	return triangles
+end
+
+local function cloudShape(variant)
+	local triangles = cloudTriangles(variant)
+	local low = Vector3.one * math.huge
+	local high = -low
+	for _, tri in triangles do
+		low = low:Min(tri[1]):Min(tri[2]):Min(tri[3])
+		high = high:Max(tri[1]):Max(tri[2]):Max(tri[3])
+	end
+	local center = (low + high) / 2
+	local size = high - low
+
+	local mesh = AssetService:CreateEditableMesh()
+	assert(mesh, "EditableMesh memory budget exceeded")
+
+	for _, tri in triangles do
+		local a, b, c = tri[1] - center, tri[2] - center, tri[3] - center
+		local cross = (b - a):Cross(c - a)
+		if cross.Magnitude < 0.001 then
+			continue
+		end
+		local face = mesh:AddTriangle(mesh:AddVertex(a), mesh:AddVertex(b), mesh:AddVertex(c))
+		local normalId = mesh:AddNormal(cross.Unit)
+		mesh:SetFaceNormals(face, { normalId, normalId, normalId })
+
+		local uvs = {}
+		for i, p in { a, b, c } do
+			local u = math.clamp(p.Z / size.Z + 0.5, 0.5 / IMAGE_WIDTH, 1 - 0.5 / IMAGE_WIDTH)
+			local v = math.clamp(0.5 - p.Y / size.Y, 0.5 / IMAGE_HEIGHT, 1 - 0.5 / IMAGE_HEIGHT)
+			uvs[i] = mesh:AddUV(Vector2.new(u, v))
+		end
+		mesh:SetFaceUVs(face, uvs)
+	end
+
+	local content = Content.fromObject(mesh)
+	pcall(function()
+		local result, stored = AssetService:CreateDataModelContentAsync(content)
+		if result == Enum.CreateContentResult.Success then
+			content = stored
+			mesh:Destroy()
+		end
+	end)
+
+	return content
+end
+
+local function cloudSlot(content)
+	local part = AssetService:CreateMeshPartAsync(content, {
+		CollisionFidelity = Enum.CollisionFidelity.Box,
+	})
+
+	local image = AssetService:CreateEditableImage({ Size = Vector2.new(IMAGE_WIDTH, IMAGE_HEIGHT) })
+	assert(image, "EditableImage memory budget exceeded")
+
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = Color3.new(1, 1, 1)
+	part.TextureContent = Content.fromObject(image)
+
+	return {
+		part = part,
+		image = image,
+		baseSize = part.Size,
+		pixels = buffer.create(IMAGE_WIDTH * IMAGE_HEIGHT * 4),
+		id = nil,
+		painted = nil,
+		paintedAt = 0,
+	}
+end
+
+local function biomeColor(z, row)
+	local first, second, t = MapGenerator.weights(seed, z)
+	local shade = row / (IMAGE_HEIGHT - 1)
+	return first.cloud[1]:Lerp(first.cloud[2], shade):Lerp(second.cloud[1]:Lerp(second.cloud[2], shade), t)
+end
+
+local function uniformBiome(z, length)
+	local a, b = MapGenerator.weights(seed, z - length / 2)
+	local c, d = MapGenerator.weights(seed, z + length / 2)
+	if a == b and b == c and c == d then
+		return a
+	end
+	return nil
+end
+
+local function paint(slot, z, now)
+	local length = slot.part.Size.Z
+	local uniform = uniformBiome(z, length)
+	if uniform then
+		if slot.painted == uniform then
+			return
+		end
+	elseif slot.painted == false and now - slot.paintedAt < REPAINT_INTERVAL then
+		return
+	end
+
+	for x = 0, IMAGE_WIDTH - 1 do
+		local columnZ = z + ((x + 0.5) / IMAGE_WIDTH - 0.5) * length
+		for y = 0, IMAGE_HEIGHT - 1 do
+			local color = biomeColor(columnZ, y)
+			local offset = (y * IMAGE_WIDTH + x) * 4
+			buffer.writeu8(slot.pixels, offset, math.round(color.R * 255))
+			buffer.writeu8(slot.pixels, offset + 1, math.round(color.G * 255))
+			buffer.writeu8(slot.pixels, offset + 2, math.round(color.B * 255))
+			buffer.writeu8(slot.pixels, offset + 3, 255)
+		end
+	end
+	slot.image:WritePixelsBuffer(Vector2.zero, slot.image.Size, slot.pixels)
+	slot.painted = uniform or false
+	slot.paintedAt = now
+end
+
+local function assign(slot, id)
+	local rng = Random.new((seed * 7919 + id * 104729) % 2147483647)
+	slot.id = id
+	slot.painted = nil
+	slot.lane = rng:NextNumber(-LANE, LANE)
+	slot.height = rng:NextNumber(LOW, HIGH)
+	slot.shift = rng:NextNumber(-12, 12)
+	slot.phase = rng:NextNumber(0, math.pi * 2)
+	slot.part.Size = slot.baseSize * rng:NextNumber(0.75, 1.4)
+end
+
+local slots = {}
+
+local ok, message = pcall(function()
+	local shapes = {}
+	for variant = 1, VARIANTS do
+		shapes[variant] = cloudShape(variant)
+	end
+	for index = 0, COUNT - 1 do
+		slots[index] = cloudSlot(shapes[index % VARIANTS + 1])
+	end
+end)
+
+if not ok then
+	folder:Destroy()
+	warn("Clouds unavailable: " .. tostring(message))
+	return
+end
+
+local parts = {}
+local cframes = table.create(COUNT)
+for index = 0, COUNT - 1 do
+	table.insert(parts, slots[index].part)
+end
+
+local function update()
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	local drift = now * SPEED
+	local first = math.ceil((camera.CFrame.Position.Z - BEHIND + drift) / SPACING)
+
+	for id = first, first + COUNT - 1 do
+		local index = id % COUNT
+		local slot = slots[index]
+		if slot.id ~= id then
+			assign(slot, id)
+		end
+
+		local z = id * SPACING - drift + slot.shift
+		local center = MapGenerator.trailAt(seed, z)
+		local ahead = MapGenerator.trailAt(seed, z + 4)
+		local behind = MapGenerator.trailAt(seed, z - 4)
+		local forward = Vector3.new(ahead.X - behind.X, 0, 8).Unit
+		local bob = math.sin(now * 0.4 + slot.phase) * 1.2
+		local position = Vector3.new(center.X + slot.lane, slot.height + bob, z)
+
+		cframes[index + 1] = CFrame.lookAt(position, position - forward)
+		paint(slot, z, now)
+	end
+
+	workspace:BulkMoveTo(parts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
+update()
+for _, part in parts do
+	part.Parent = folder
+end
+RunService.RenderStepped:Connect(update)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">0748f0aa5e0e26e2cb1b124c00000000</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="34">
+        <Properties>
+          <string name="Name">SlimeClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local AssetService = game:GetService("AssetService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local Slimes = ReplicatedStorage:WaitForChild("Slimes")
+local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
+local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
+
+local attack = ReplicatedStorage:WaitForChild("SlimeAttack")
+
+local rgb = Color3.fromRGB
+local UP = Vector3.new(0, 1, 0)
+local DARK = rgb(28, 30, 44)
+local WHITE = rgb(255, 255, 255)
+local BLACK = rgb(0, 0, 0)
+
+local folder = Instance.new("Folder")
+folder.Name = "SlimeVisuals"
+folder.Parent = workspace
+
+local function addBody(list, rng, color)
+	local sides = 10
+	local rings = { { 2.3, 0 }, { 2.75, 0.7 }, { 2.45, 1.9 }, { 1.65, 2.9 }, { 0.75, 3.4 } }
+	local shades = { color:Lerp(BLACK, 0.2), color:Lerp(BLACK, 0.06), color, color:Lerp(WHITE, 0.14), color:Lerp(WHITE, 0.3) }
+	local points = {}
+	for r, ring in rings do
+		points[r] = {}
+		for k = 0, sides - 1 do
+			local angle = (k + 0.5) / sides * math.pi * 2 - math.pi / 2 - math.pi / sides * 2
+			local radius = ring[1] * (1 + rng:NextNumber(-0.025, 0.025))
+			points[r][k] = Vector3.new(math.cos(angle) * radius, ring[2], math.sin(angle) * radius)
+		end
+	end
+
+	local center = Vector3.new(0, 1.5, 0)
+	local function face(a, b, c, shade)
+		if (b - a):Cross(c - a):Dot((a + b + c) / 3 - center) < 0 then
+			b, c = c, b
+		end
+		table.insert(list, { a, b, c, shade })
+	end
+
+	local top = Vector3.new(0, 3.55, 0)
+	for k = 0, sides - 1 do
+		local n = (k + 1) % sides
+		for r = 1, #rings - 1 do
+			face(points[r][k], points[r][n], points[r + 1][n], shades[r])
+			face(points[r][k], points[r + 1][n], points[r + 1][k], shades[r])
+		end
+		face(points[#rings][k], points[#rings][n], top, shades[#rings])
+		face(points[1][n], points[1][k], Vector3.zero, shades[1])
+	end
+end
+
+local function addFace(list, rng)
+	for _, side in { -1, 1 } do
+		MapGenerator.blob(list, rng, Vector3.new(side * 0.85, 1.9, -2.2), 0.45, DARK, 0)
+		MapGenerator.blob(list, rng, Vector3.new(side * 0.85 + 0.12, 2.08, -2.63), 0.14, WHITE, 0)
+	end
+	MapGenerator.blob(list, rng, Vector3.new(0, 1.2, -2.42), 0.24, DARK, 0)
+end
+
+local accessories = {}
+
+function accessories.Sprout(list, rng, color)
+	local top = Vector3.new(0, 4.4, 0)
+	MapGenerator.prism(list, Vector3.new(0, 3.4, 0), top, 0.2, 0.14, 5, color, 0)
+	for _, side in { -1, 1 } do
+		local middle = top + Vector3.new(side * 0.7, 0.4, 0)
+		MapGenerator.prism(list, top, middle, 0.1, 0.5, 4, color, 0)
+		MapGenerator.prism(list, middle, middle + Vector3.new(side * 0.7, 0.2, 0), 0.5, 0, 4, color, 0)
+	end
+end
+
+function accessories.Starfish(list, rng, color)
+	local center = Vector3.new(0.7, 3.4, -0.2)
+	for k = 0, 4 do
+		local angle = k / 5 * math.pi * 2
+		local out = Vector3.new(math.cos(angle) * 1.3, -0.15, math.sin(angle) * 1.3)
+		MapGenerator.prism(list, center, center + out, 0.45, 0, 4, color, 0)
+	end
+	MapGenerator.blob(list, rng, center + UP * 0.1, 0.45, color:Lerp(WHITE, 0.25), 0.1)
+end
+
+function accessories.Mushroom(list, rng, color)
+	MapGenerator.prism(list, Vector3.new(0, 3.2, 0), Vector3.new(0, 4, 0), 0.6, 0.45, 6, rgb(244, 232, 208), 0)
+	MapGenerator.prism(list, Vector3.new(0, 3.8, 0), Vector3.new(0, 5.2, 0), 1.9, 0.3, 7, color, 0.3)
+end
+
+function accessories.Crystal(list, rng, color)
+	for _, data in { { 0, 0, 2.1, 0.5 }, { -0.8, 0.2, 1.4, 0.36 }, { 0.7, 0.5, 1.2, 0.32 } } do
+		local base = Vector3.new(data[1], 3, data[2])
+		local tilt = Vector3.new(data[1] * 0.45, 1, data[2] * 0.3).Unit
+		local middle = base + tilt * data[3] * 0.7
+		MapGenerator.prism(list, base, middle, data[4] * 0.8, data[4], 5, color, 0)
+		MapGenerator.prism(list, middle, base + tilt * data[3], data[4], 0, 5, color, 0)
+	end
+end
+
+function accessories.Leaf(list, rng, color)
+	local stem = Vector3.new(0, 4.1, 0)
+	local middle = Vector3.new(1, 4.5, 0)
+	MapGenerator.prism(list, Vector3.new(0, 3.4, 0), stem, 0.18, 0.12, 4, rgb(140, 90, 52), 0)
+	MapGenerator.prism(list, stem, middle, 0.1, 0.8, 4, color, 0.8)
+	MapGenerator.prism(list, middle, Vector3.new(2.2, 4.3, 0), 0.8, 0, 4, color, 0.8)
+end
+
+function accessories.Snowcap(list, rng, color)
+	MapGenerator.prism(list, Vector3.new(0, 2.85, 0), Vector3.new(0, 3.9, 0), 1.9, 0.55, 8, color, 0.2)
+	MapGenerator.blob(list, rng, Vector3.new(0, 4.15, 0), 0.6, color, 0.15)
+end
+
+function accessories.Cactus(list, rng, color)
+	for k = 0, 6 do
+		local angle = k / 7 * math.pi * 2 + 0.3
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local base = out * 1.8 + UP * 2.5
+		MapGenerator.prism(list, base, base + out * 0.9 + UP * 0.6, 0.25, 0, 4, color, 0)
+	end
+	MapGenerator.prism(list, Vector3.new(0, 3.4, 0), Vector3.new(0, 4, 0), 0.35, 0.9, 6, rgb(255, 108, 140), 0)
+	MapGenerator.blob(list, rng, Vector3.new(0, 4.1, 0), 0.35, rgb(255, 214, 60), 0.1)
+end
+
+function accessories.Bubbles(list, rng, color)
+	MapGenerator.blob(list, rng, Vector3.new(-0.6, 3.5, 0.3), 0.75, color, 0.1)
+	MapGenerator.blob(list, rng, Vector3.new(0.9, 3.1, -0.2), 0.5, color, 0.1)
+	MapGenerator.blob(list, rng, Vector3.new(0.2, 4.4, 0), 0.32, color:Lerp(WHITE, 0.3), 0.1)
+	MapGenerator.blob(list, rng, Vector3.new(-2.2, 1.6, 0.8), 0.5, color, 0.1)
+end
+
+function accessories.Blossom(list, rng, color)
+	local center = Vector3.new(0.5, 3.6, -0.3)
+	for k = 0, 4 do
+		local angle = k / 5 * math.pi * 2
+		local out = Vector3.new(math.cos(angle), 0.15, math.sin(angle))
+		MapGenerator.prism(list, center, center + out * 0.8, 0.2, 0.6, 5, color, 0)
+		MapGenerator.prism(list, center + out * 0.8, center + out * 1.35, 0.6, 0, 5, color, 0)
+	end
+	MapGenerator.blob(list, rng, center + UP * 0.25, 0.38, rgb(255, 214, 60), 0.1)
+end
+
+function accessories.Flame(list, rng, color)
+	for _, data in { { 0, 2.3, 0.75 }, { -0.8, 1.4, 0.5 }, { 0.8, 1.6, 0.5 } } do
+		local base = Vector3.new(data[1], 3.2, 0.2)
+		local middle = base + Vector3.new(data[1] * 0.3, data[2] * 0.5, 0)
+		MapGenerator.prism(list, base, middle, data[3] * 0.6, data[3], 6, color, 0)
+		MapGenerator.prism(list, middle, base + Vector3.new(data[1] * 0.4, data[2], 0.3), data[3], 0, 6, color:Lerp(rgb(255, 232, 90), 0.5), 0)
+	end
+end
+
+function accessories.Sprinkles(list, rng, color)
+	local palette = { color, rgb(110, 190, 255), rgb(255, 206, 70), rgb(130, 222, 120) }
+	for k = 0, 8 do
+		local angle = k / 9 * math.pi * 2
+		local radius = if k % 2 == 0 then 1.2 else 0.65
+		local base = Vector3.new(math.cos(angle) * radius, 3.55 - radius * 0.35, math.sin(angle) * radius)
+		local lean = Vector3.new(rng:NextNumber(-0.5, 0.5), 0.2, rng:NextNumber(-0.5, 0.5))
+		MapGenerator.prism(list, base, base + lean, 0.16, 0.16, 4, palette[k % #palette + 1], 0)
+	end
+end
+
+local function meshTemplate(triangles, colored)
+	local low = Vector3.one * math.huge
+	local high = -low
+	for _, tri in triangles do
+		low = low:Min(tri[1]):Min(tri[2]):Min(tri[3])
+		high = high:Max(tri[1]):Max(tri[2]):Max(tri[3])
+	end
+	local center = (low + high) / 2
+
+	local mesh = AssetService:CreateEditableMesh()
+	assert(mesh, "EditableMesh memory budget exceeded")
+
+	local colorIds = {}
+	for _, tri in triangles do
+		local a, b, c = tri[1] - center, tri[2] - center, tri[3] - center
+		local cross = (b - a):Cross(c - a)
+		if cross.Magnitude < 0.0001 then
+			continue
+		end
+		local face = mesh:AddTriangle(mesh:AddVertex(a), mesh:AddVertex(b), mesh:AddVertex(c))
+		local normalId = mesh:AddNormal(cross.Unit)
+		mesh:SetFaceNormals(face, { normalId, normalId, normalId })
+		if colored then
+			local colorId = colorIds[tri[4]]
+			if not colorId then
+				colorId = mesh:AddColor(tri[4], 1)
+				colorIds[tri[4]] = colorId
+			end
+			mesh:SetFaceColors(face, { colorId, colorId, colorId })
+		end
+	end
+
+	local content = Content.fromObject(mesh)
+	pcall(function()
+		local result, stored = AssetService:CreateDataModelContentAsync(content)
+		if result == Enum.CreateContentResult.Success then
+			content = stored
+			mesh:Destroy()
+		end
+	end)
+
+	local part = AssetService:CreateMeshPartAsync(content, {
+		CollisionFidelity = Enum.CollisionFidelity.Box,
+	})
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = WHITE
+	return part
+end
+
+local templates = {}
+local shardTemplate
+
+local ok, message = pcall(function()
+	for biome, kinds in SlimeKinds do
+		templates[biome] = {}
+		for index, kind in kinds do
+			local rng = Random.new(index * 131)
+			local triangles = {}
+			addBody(triangles, rng, kind.color)
+			addFace(triangles, rng)
+			accessories[kind.accessory](triangles, rng, kind.accent)
+			templates[biome][index] = meshTemplate(triangles, true)
+		end
+	end
+
+	local points = { Vector3.xAxis, -Vector3.xAxis, Vector3.yAxis, -Vector3.yAxis, Vector3.zAxis, -Vector3.zAxis }
+	local shard = {}
+	for _, x in { 1, 2 } do
+		for _, y in { 3, 4 } do
+			for _, z in { 5, 6 } do
+				local a, b, c = points[x], points[y], points[z]
+				if (b - a):Cross(c - a):Dot(a + b + c) < 0 then
+					b, c = c, b
+				end
+				table.insert(shard, { a, b, c, WHITE })
+			end
+		end
+	end
+	shardTemplate = meshTemplate(shard, false)
+end)
+
+if not ok then
+	warn("Slime meshes unavailable: " .. tostring(message))
+	return
+end
+
+local random = Random.new()
+local particles = {}
+local shardPool = {}
+local squarePool = {}
+
+for _ = 1, 140 do
+	table.insert(shardPool, shardTemplate:Clone())
+end
+
+for _ = 1, 60 do
+	local square = Instance.new("Part")
+	square.Anchored = true
+	square.CanCollide = false
+	square.CanTouch = false
+	square.CanQuery = false
+	square.CastShadow = false
+	square.Material = Enum.Material.Neon
+	square.Color = WHITE
+	table.insert(squarePool, square)
+end
+
+local function emit(pool, data)
+	local part = table.remove(pool)
+	if not part then
+		return
+	end
+	data.part = part
+	data.pool = pool
+	data.age = 0
+	part.Size = Vector3.zero
+	part.Transparency = 0
+	part.Color = data.color or WHITE
+	part.CFrame = CFrame.new(data.position)
+	part.Parent = folder
+	table.insert(particles, data)
+end
+
+local function splash(position, color, radius, count, power)
+	for i = 1, count do
+		local angle = i / count * math.pi * 2 + random:NextNumber(-0.3, 0.3)
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local size = random:NextNumber(0.45, 0.85)
+		emit(shardPool, {
+			position = position + out * radius * 0.8 + UP * 0.3,
+			velocity = out * random:NextNumber(5, 10) * power + UP * random:NextNumber(9, 16) * power,
+			gravity = 42,
+			drag = 0.6,
+			life = random:NextNumber(0.4, 0.65),
+			size = size,
+			spin = random:NextUnitVector(),
+			square = false,
+			color = color:Lerp(WHITE, random:NextNumber(0, 0.25)),
+		})
+	end
+end
+
+local function puff(position, radius)
+	for _ = 1, 18 do
+		local direction = random:NextUnitVector()
+		emit(squarePool, {
+			position = position + direction * radius * 0.4,
+			velocity = direction * random:NextNumber(8, 17) + UP * 3,
+			gravity = -3,
+			drag = 4.5,
+			life = random:NextNumber(0.45, 0.75),
+			size = random:NextNumber(0.5, 1.3),
+			roll = random:NextNumber(0, math.pi),
+			square = true,
+		})
+	end
+end
+
+local function updateParticles(dt, cameraPosition)
+	for i = #particles, 1, -1 do
+		local p = particles[i]
+		p.age += dt
+		local t = p.age / p.life
+		if t >= 1 then
+			p.part.Parent = nil
+			table.insert(p.pool, p.part)
+			particles[i] = particles[#particles]
+			particles[#particles] = nil
+			continue
+		end
+		p.velocity = p.velocity * math.exp(-p.drag * dt) - UP * p.gravity * dt
+		p.position += p.velocity * dt
+		if p.square then
+			local size = p.size * math.min(t * 8, 1) * (1 - t * t * 0.6)
+			p.part.Size = Vector3.new(size, size, 0.05)
+			p.part.Transparency = t * t
+			p.part.CFrame = CFrame.lookAt(p.position, cameraPosition) * CFrame.Angles(0, 0, p.roll)
+		else
+			local size = p.size * (1 - t)
+			p.part.Size = Vector3.one * size
+			p.part.CFrame = CFrame.new(p.position) * CFrame.fromAxisAngle(p.spin, p.age * 9)
+		end
+	end
+end
+
+local BAR_WIDTH, BAR_HEIGHT = 3.4, 0.5
+local BORDER = 0.08
+
+local function frame(parent, size, color)
+	local instance = Instance.new("Frame")
+	instance.AnchorPoint = Vector2.new(0, 0.5)
+	instance.Position = UDim2.fromScale(0, 0.5)
+	instance.Size = size
+	instance.BackgroundColor3 = color
+	instance.BorderSizePixel = 0
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = instance
+	instance.Parent = parent
+	return instance
+end
+
+local function healthBar(part)
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Health"
+	gui.Size = UDim2.fromScale(BAR_WIDTH, BAR_HEIGHT)
+	gui.MaxDistance = 110
+	gui.LightInfluence = 0
+
+	local border = frame(gui, UDim2.fromScale(1, 1), BLACK)
+
+	local back = frame(border, UDim2.fromScale(1 - BORDER * 2 / BAR_WIDTH, 1 - BORDER * 2 / BAR_HEIGHT), rgb(52, 30, 36))
+	back.AnchorPoint = Vector2.new(0.5, 0.5)
+	back.Position = UDim2.fromScale(0.5, 0.5)
+
+	local fill = frame(back, UDim2.fromScale(1, 1), WHITE)
+
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 90
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, rgb(255, 122, 112)),
+		ColorSequenceKeypoint.new(0.349, rgb(255, 122, 112)),
+		ColorSequenceKeypoint.new(0.35, rgb(234, 52, 56)),
+		ColorSequenceKeypoint.new(0.699, rgb(234, 52, 56)),
+		ColorSequenceKeypoint.new(0.7, rgb(170, 26, 44)),
+		ColorSequenceKeypoint.new(1, rgb(170, 26, 44)),
+	})
+	gradient.Parent = fill
+
+	gui.Parent = part
+	return gui, fill
+end
+
+local visuals = {}
+
+local function add(slime)
+	if slime:GetAttribute("Dead") then
+		return
+	end
+	local biome = slime:GetAttribute("Biome")
+	local index = slime:GetAttribute("Kind")
+	local template = templates[biome] and templates[biome][index]
+	if not template then
+		return
+	end
+	local part = template:Clone()
+	local scale = slime:GetAttribute("Scale")
+	local gui, fill = healthBar(part)
+	local to = slime:GetAttribute("To")
+	part.Size = Vector3.zero
+	part.CFrame = CFrame.new(to)
+	part.Parent = folder
+
+	local _, _, airborne = SlimeMotion.sample(slime, workspace:GetServerTimeNow())
+
+	visuals[slime] = {
+		part = part,
+		gui = gui,
+		fill = fill,
+		color = SlimeKinds[biome][index].color,
+		scale = scale,
+		baseSize = template.Size * scale,
+		facing = CFrame.Angles(0, random:NextNumber(0, math.pi * 2), 0).LookVector,
+		health = slime:GetAttribute("Health"),
+		born = os.clock(),
+		landed = 0,
+		hit = 0,
+		airborne = airborne,
+		phase = random:NextNumber(0, 6),
+		died = nil,
+		gone = false,
+	}
+end
+
+local slimeFolder = workspace:WaitForChild("Slimes")
+
+slimeFolder.ChildAdded:Connect(add)
+slimeFolder.ChildRemoved:Connect(function(slime)
+	local visual = visuals[slime]
+	if visual then
+		visual.part:Destroy()
+		visuals[slime] = nil
+	end
+end)
+
+for _, slime in slimeFolder:GetChildren() do
+	add(slime)
+end
+
+local function update(slime, visual, dt, clock, now, cameraPosition)
+	if visual.gone then
+		return
+	end
+
+	local position, progress, airborne = SlimeMotion.sample(slime, now)
+	local health = slime:GetAttribute("Health")
+	local dead = slime:GetAttribute("Dead")
+	local radius = 2.7 * visual.scale
+	local close = (position - cameraPosition).Magnitude < 180
+
+	if health < visual.health then
+		visual.hit = clock
+		if close then
+			splash(position + UP * radius * 0.5, visual.color, radius * 0.5, 6, 1)
+		end
+	end
+	visual.health = health
+	visual.fill.Size = UDim2.fromScale(health / slime:GetAttribute("MaxHealth"), 1)
+	visual.fill.Visible = health > 0
+
+	if dead then
+		visual.died = visual.died or clock
+		local shrink = 1 - (clock - visual.died) / 0.3
+		if shrink <= 0 then
+			visual.gone = true
+			visual.part.Transparency = 1
+			visual.gui.Enabled = false
+			puff(position + UP * visual.baseSize.Y * 0.4, radius)
+			return
+		end
+		visual.part.Size = visual.baseSize * shrink
+		visual.part.CFrame = CFrame.lookAlong(position + UP * visual.baseSize.Y * 0.4, visual.facing)
+		return
+	end
+
+	if airborne ~= visual.airborne then
+		visual.airborne = airborne
+		if not airborne then
+			visual.landed = clock
+		end
+		if close then
+			splash(position, visual.color, radius, if airborne then 7 else 10, if airborne then 0.75 else 1)
+		end
+	end
+
+	local start = slime:GetAttribute("HopStart")
+	local stretch
+	if airborne then
+		stretch = 1.04 + 0.2 * math.abs(1 - 2 * progress)
+	elseif now < start then
+		stretch = 1 - 0.28 * math.clamp(1 - (start - now) / 0.18, 0, 1)
+	else
+		local since = clock - visual.landed
+		stretch = 1 - 0.3 * math.exp(-since * 9) * math.cos(since * 22) + 0.035 * math.sin(clock * 3 + visual.phase)
+	end
+	local since = clock - visual.hit
+	stretch += 0.3 * math.exp(-since * 10) * math.sin(since * 40)
+
+	local direction = slime:GetAttribute("To") - slime:GetAttribute("From")
+	direction = Vector3.new(direction.X, 0, direction.Z)
+	if direction.Magnitude > 0.2 and since > 0.4 then
+		local blended = visual.facing:Lerp(direction.Unit, 1 - math.exp(-10 * dt))
+		visual.facing = if blended.Magnitude > 0.01 then blended.Unit else direction.Unit
+	end
+
+	local grow = math.min((clock - visual.born) / 0.3, 1)
+	local wide = 1 / math.sqrt(stretch)
+	local size = visual.baseSize * Vector3.new(wide, stretch, wide) * grow
+	visual.part.Size = size
+	visual.part.CFrame = CFrame.lookAlong(position + UP * (size.Y / 2 - 0.15), visual.facing)
+	visual.gui.StudsOffsetWorldSpace = UP * (size.Y / 2 + 0.8)
+end
+
+RunService.RenderStepped:Connect(function(dt)
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local cameraPosition = camera.CFrame.Position
+	local clock = os.clock()
+	local now = workspace:GetServerTimeNow()
+	for slime, visual in visuals do
+		update(slime, visual, dt, clock, now, cameraPosition)
+	end
+	updateParticles(dt, cameraPosition)
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonR2 then
+		attack:FireServer()
+	end
+end)
+
+UserInputService.TouchTapInWorld:Connect(function(_, processed)
+	if not processed then
+		attack:FireServer()
+	end
+end)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">0ae37c0306078a82cb1b136600000002</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="35">
+        <Properties>
+          <string name="Name">BiomeLightingClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local BiomeLighting = require(Map:WaitForChild("BiomeLighting"))
+
+local function waitFor(attribute)
+	while not ReplicatedStorage:GetAttribute(attribute) do
+		ReplicatedStorage:GetAttributeChangedSignal(attribute):Wait()
+	end
+	return ReplicatedStorage:GetAttribute(attribute)
+end
+
+local seed = waitFor("MapSeed")
+waitFor("LightingReady")
+
+local TRANSITION = TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+
+local player = Players.LocalPlayer
+
+for _, child in Lighting:GetChildren() do
+	if child:IsA("Atmosphere") then
+		child:Destroy()
+	end
+end
+
+local atmosphere = Instance.new("Atmosphere")
+atmosphere.Name = "BiomeAtmosphere"
+atmosphere.Parent = Lighting
+
+local function effect(className)
+	local instance = Lighting:FindFirstChildOfClass(className)
+	if not instance then
+		instance = Instance.new(className)
+		instance.Parent = Lighting
+	end
+	return instance
+end
+
+local targets = {
+	Lighting = Lighting,
+	Atmosphere = atmosphere,
+	ColorCorrectionEffect = effect("ColorCorrectionEffect"),
+	BloomEffect = effect("BloomEffect"),
+	SunRaysEffect = effect("SunRaysEffect"),
+}
+
+local function apply(preset, instant)
+	for key, goal in preset do
+		local instance = targets[key]
+		if instant then
+			for property, value in goal do
+				instance[property] = value
+			end
+		else
+			TweenService:Create(instance, TRANSITION, goal):Play()
+		end
+	end
+end
+
+local function position()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root then
+		return root.Position
+	end
+	local camera = workspace.CurrentCamera
+	return camera and camera.CFrame.Position
+end
+
+local current = nil
+
+while true do
+	local point = position()
+	if point then
+		local biome = MapGenerator.biomeName(seed, point.Z)
+		if biome ~= current then
+			apply(BiomeLighting[biome], current == nil)
+			current = biome
+		end
+	end
+	task.wait(0.1)
+end
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">756df2a3a5c3f39acb1b17ee00000000</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="36">
+        <Properties>
+          <string name="Name">BiomeMusicClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local GameAudio = require(ReplicatedStorage:WaitForChild("GameAudio", 10))
+
+while not ReplicatedStorage:GetAttribute("MapSeed") do
+	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
+end
+
+local seed = ReplicatedStorage:GetAttribute("MapSeed")
+
+local FADE = 2.5
+local VOLUME = 0.5
+local DEFAULT = 9043828640
+local TRACKS = {
+	Meadow = 9043828640,
+	Snowfield = 1836686862,
+	Autumn = 9047104336,
+	Swamp = 108375222944213,
+	Beach = DEFAULT,
+	Forest = DEFAULT,
+	Peaks = DEFAULT,
+	Desert = DEFAULT,
+	CherryBlossom = DEFAULT,
+	Volcano = DEFAULT,
+	CrystalCaves = DEFAULT,
+	MushroomGrove = DEFAULT,
+	CandyLand = DEFAULT,
+}
+
+local sounds = {}
+
+local function track(biome)
+	local id = TRACKS[biome] or DEFAULT
+	local sound = sounds[id]
+	if not sound then
+		sound = Instance.new("Sound")
+		sound.Name = "Music" .. id
+		sound.SoundId = "rbxassetid://" .. id
+		sound.Volume = VOLUME
+		sound.Looped = true
+		sound:SetAttribute("Kind", "music")
+		sounds[id] = sound
+	end
+	return sound
+end
+
+local player = Players.LocalPlayer
+
+while true do
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root then
+		GameAudio.music(track(MapGenerator.biomeName(seed, root.Position.Z)), { fade = FADE })
+	end
+	task.wait(0.25)
+end
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">54117088dd752869cb1b17ee00000001</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="37">
+        <Properties>
+          <string name="Name">BiomeBannerClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+
+while not ReplicatedStorage:GetAttribute("MapSeed") do
+	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
+end
+
+local seed = ReplicatedStorage:GetAttribute("MapSeed")
+
+local rgb = Color3.fromRGB
+local WHITE = rgb(255, 255, 255)
+local HOLD = 3
+local WIDTH, HEIGHT = 420, 84
+local ICON = 104
+
+local styles = {
+	Meadow = { "Meadow", rgb(96, 192, 66), rgb(224, 255, 180) },
+	Beach = { "Sunny Beach", rgb(46, 184, 206), rgb(255, 236, 170) },
+	Forest = { "Deep Forest", rgb(42, 128, 84), rgb(196, 246, 190) },
+	Peaks = { "High Peaks", rgb(80, 138, 168), rgb(214, 250, 255) },
+	Autumn = { "Autumn Woods", rgb(214, 108, 46), rgb(255, 228, 150) },
+	Snowfield = { "Snowfield", rgb(112, 164, 224), rgb(236, 248, 255) },
+	Desert = { "Dry Desert", rgb(214, 148, 70), rgb(255, 238, 184) },
+	Swamp = { "Murky Swamp", rgb(100, 118, 66), rgb(214, 236, 140) },
+	CherryBlossom = { "Cherry Blossom", rgb(232, 118, 164), rgb(255, 230, 240) },
+	Volcano = { "Volcano", rgb(104, 62, 70), rgb(255, 172, 72) },
+	CrystalCaves = { "Crystal Caves", rgb(86, 72, 156), rgb(160, 244, 248) },
+	MushroomGrove = { "Mushroom Grove", rgb(128, 92, 172), rgb(255, 204, 226) },
+	CandyLand = { "Candy Land", rgb(255, 130, 180), rgb(255, 248, 196) },
+}
+
+local player = Players.LocalPlayer
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "BiomeBanner"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = -1
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function make(className, parent, properties)
+	local instance = Instance.new(className)
+	for key, value in properties do
+		instance[key] = value
+	end
+	instance.Parent = parent
+	return instance
+end
+
+local banner = make("Frame", gui, {
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, -220),
+	Size = UDim2.fromOffset(WIDTH + ICON, ICON + 10),
+	Visible = false,
+})
+local scale = make("UIScale", banner, {})
+
+local ribbonImage = PolyArt.image(PolyArt.canvas(WIDTH, HEIGHT))
+local iconImage = PolyArt.image(PolyArt.canvas(ICON, ICON))
+
+local ribbon = make(if ribbonImage then "ImageLabel" else "Frame", banner, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(WIDTH, HEIGHT),
+	BackgroundTransparency = if ribbonImage then 1 else 0,
+	BorderSizePixel = 0,
+})
+if ribbonImage then
+	ribbon.ImageContent = Content.fromObject(ribbonImage)
+end
+
+if iconImage then
+	for side = 0, 1 do
+		make("ImageLabel", banner, {
+			AnchorPoint = Vector2.new(side, 0.5),
+			Position = UDim2.fromScale(side, 0.5),
+			Size = UDim2.fromOffset(ICON, ICON),
+			BackgroundTransparency = 1,
+			ImageContent = Content.fromObject(iconImage),
+			Rotation = if side == 0 then -8 else 8,
+			ZIndex = 2,
+		})
+	end
+end
+
+local title = make("TextLabel", banner, {
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(WIDTH - ICON - 20, 52),
+	FontFace = Font.new(PolyArt.Font),
+	TextScaled = true,
+	TextColor3 = WHITE,
+})
+make("UITextSizeConstraint", title, { MaxTextSize = 44 })
+local outline = make("UIStroke", title, { Color = PolyArt.Ink, Thickness = 3 })
+local tint = make("UIGradient", title, { Rotation = 90 })
+
+local shown = 0
+
+local function announce(biome)
+	local style = styles[biome]
+	if not style then
+		return
+	end
+	shown += 1
+	local token = shown
+	local name, main, accent = style[1], style[2], style[3]
+
+	banner.Visible = false
+	if ribbonImage then
+		PolyArt.write(ribbonImage, PolyArt.ribbon(WIDTH, HEIGHT, main, #name * 13))
+	else
+		ribbon.BackgroundColor3 = main
+	end
+	if iconImage then
+		PolyArt.write(iconImage, PolyArt.icon(biome, ICON))
+	end
+	title.Text = name
+	outline.Color = main:Lerp(Color3.new(0, 0, 0), 0.65)
+	tint.Color = ColorSequence.new(WHITE, accent)
+
+	local camera = workspace.CurrentCamera
+	local width = if camera then camera.ViewportSize.X else 1280
+	scale.Scale = math.clamp(width / 900, 0.5, 1.15)
+	banner.Position = UDim2.new(0.5, 0, 0, -220)
+	banner.Visible = true
+	TweenService:Create(banner, TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Position = UDim2.new(0.5, 0, 0, 8),
+	}):Play()
+
+	task.delay(HOLD, function()
+		if token ~= shown then
+			return
+		end
+		local leave = TweenService:Create(banner, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
+			Position = UDim2.new(0.5, 0, 0, -220),
+		})
+		leave.Completed:Once(function()
+			if token == shown then
+				banner.Visible = false
+			end
+		end)
+		leave:Play()
+	end)
+end
+
+local current = nil
+
+while true do
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root then
+		local biome = MapGenerator.biomeName(seed, root.Position.Z)
+		if biome ~= current then
+			current = biome
+			announce(biome)
+		end
+	end
+	task.wait(0.2)
+end
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">4b0ea02e2921105acb1b1aac00000001</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="38">
+        <Properties>
+          <string name="Name">MenuClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+
+local rgb = Color3.fromRGB
+local WHITE = rgb(255, 255, 255)
+local INK = PolyArt.Ink
+local CREAM = rgb(255, 238, 208)
+
+local player = Players.LocalPlayer
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "Menus"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function make(className, parent, properties)
+	local instance = Instance.new(className)
+	for key, value in properties do
+		instance[key] = value
+	end
+	instance.Parent = parent
+	return instance
+end
+
+local function art(className, parent, image, fallback, properties)
+	local instance = make(className, parent, properties)
+	instance.BorderSizePixel = 0
+	if image then
+		instance.BackgroundTransparency = 1
+		instance.ImageContent = Content.fromObject(image)
+	else
+		instance.BackgroundColor3 = fallback
+		make("UICorner", instance, { CornerRadius = UDim.new(0, 10) })
+	end
+	return instance
+end
+
+local function text(parent, value, size, position, textSize, color)
+	local label = make("TextLabel", parent, {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = position,
+		Size = size,
+		FontFace = Font.new(PolyArt.Font),
+		Text = value,
+		TextSize = textSize,
+		TextColor3 = color or WHITE,
+	})
+	make("UIStroke", label, { Color = INK, Thickness = math.max(textSize / 12, 1.5) })
+	return label
+end
+
+local function panelImage(width, height, color, cut, seed)
+	return PolyArt.image(PolyArt.panel(width, height, color, cut, seed))
+end
+
+local WINDOW_COLOR = rgb(255, 226, 176)
+local SLOT_COLOR = rgb(226, 182, 130)
+
+local windowImage = panelImage(560, 400, WINDOW_COLOR, 30, 11)
+local slotImage = panelImage(72, 72, SLOT_COLOR, 14, 23)
+local buttonImage = panelImage(88, 88, rgb(255, 210, 120), 20, 5)
+local closeImage = panelImage(52, 52, rgb(240, 74, 84), 14, 9)
+
+local function slot(parent, position, size)
+	return art("ImageLabel", parent, slotImage, SLOT_COLOR, {
+		Position = position,
+		Size = UDim2.fromOffset(size, size),
+	})
+end
+
+local function action(parent, value, color, position, seed)
+	local image = panelImage(180, 48, color, 14, seed)
+	local button = art("ImageButton", parent, image, color, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = position,
+		Size = UDim2.fromOffset(180, 48),
+		AutoButtonColor = false,
+		Active = false,
+		Selectable = false,
+	})
+	if image then
+		button.ImageTransparency = 0.35
+	else
+		button.BackgroundTransparency = 0.35
+	end
+	text(button, value, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 22)
+	return button
+end
+
+local builders = {}
+
+function builders.Inventory(body)
+	for row = 0, 2 do
+		for column = 0, 5 do
+			slot(body, UDim2.fromOffset(19 + column * 83, 12 + row * 83), 72)
+		end
+	end
+	text(body, "0 / 18", UDim2.fromOffset(200, 26), UDim2.new(0.5, 0, 1, -24), 20, CREAM)
+end
+
+function builders.Trade(body)
+	for side, title in { "Your Offer", "Their Offer" } do
+		local left = if side == 1 then 22 else 290
+		text(body, title, UDim2.fromOffset(228, 28), UDim2.fromOffset(left + 114, 18), 22, CREAM)
+		for row = 0, 1 do
+			for column = 0, 2 do
+				slot(body, UDim2.fromOffset(left + column * 78, 40 + row * 78), 72)
+			end
+		end
+	end
+	text(body, "No trade partner", UDim2.fromOffset(300, 26), UDim2.fromOffset(260, 214), 20, CREAM)
+	action(body, "Accept", rgb(100, 204, 96), UDim2.fromOffset(150, 240), 31)
+	action(body, "Decline", rgb(240, 92, 96), UDim2.fromOffset(370, 240), 37)
+end
+
+function builders.Shop(body)
+	local card = panelImage(150, 220, SLOT_COLOR, 18, 41)
+	for column = 0, 2 do
+		art("ImageLabel", body, card, SLOT_COLOR, {
+			Position = UDim2.fromOffset(20 + column * 165, 16),
+			Size = UDim2.fromOffset(150, 220),
+		})
+	end
+	text(body, "Coming soon", UDim2.fromOffset(300, 30), UDim2.new(0.5, 0, 1, -30), 24, CREAM)
+end
+
+local menus = {
+	{ name = "Inventory", key = Enum.KeyCode.B, hint = "B", color = rgb(236, 140, 62) },
+	{ name = "Trade", key = Enum.KeyCode.T, hint = "T", color = rgb(84, 170, 240) },
+	{ name = "Shop", key = Enum.KeyCode.G, hint = "G", color = rgb(96, 196, 92) },
+}
+
+local windows = {}
+local scales = {}
+local opened = nil
+
+local function fit()
+	local camera = workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	return math.clamp(math.min(viewport.X / 720, viewport.Y / 620), 0.45, 1.25)
+end
+
+local function show(name)
+	opened = if opened == name then nil else name
+	for key, window in windows do
+		window.Visible = key == opened
+	end
+	if opened then
+		local scale = scales[opened]
+		scale.Scale = fit() * 0.8
+		TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Back), { Scale = fit() }):Play()
+	end
+end
+
+local bar = make("Frame", gui, {
+	BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(0, 0.5),
+	Position = UDim2.new(0, 14, 0.45, 0),
+	Size = UDim2.fromOffset(88, 320),
+})
+local barScale = make("UIScale", bar, {})
+make("UIListLayout", bar, { Padding = UDim.new(0, 18), SortOrder = Enum.SortOrder.LayoutOrder })
+
+for order, menu in menus do
+	local button = art("ImageButton", bar, buttonImage, rgb(255, 210, 120), {
+		LayoutOrder = order,
+		Size = UDim2.fromOffset(88, 88),
+		AutoButtonColor = false,
+	})
+	local icon = PolyArt.image(PolyArt.icon(if menu.name == "Inventory" then "Bag" else menu.name, 64))
+	if icon then
+		art("ImageLabel", button, icon, WHITE, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.44),
+			Size = UDim2.fromOffset(60, 60),
+		})
+	end
+	text(button, menu.name, UDim2.fromOffset(96, 24), UDim2.new(0.5, 0, 1, -8), 19)
+	if UserInputService.KeyboardEnabled then
+		text(button, menu.hint, UDim2.fromOffset(20, 20), UDim2.fromOffset(16, 14), 14, CREAM)
+	end
+
+	local hover = make("UIScale", button, {})
+	local function grow(amount)
+		TweenService:Create(hover, TweenInfo.new(0.12), { Scale = amount }):Play()
+	end
+	button.MouseEnter:Connect(function()
+		grow(1.1)
+	end)
+	button.MouseLeave:Connect(function()
+		grow(1)
+	end)
+	button.Activated:Connect(function()
+		show(menu.name)
+	end)
+
+	local window = art("ImageButton", gui, windowImage, WINDOW_COLOR, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.52),
+		Size = UDim2.fromOffset(560, 400),
+		AutoButtonColor = false,
+		Selectable = false,
+		Visible = false,
+		ZIndex = 2,
+	})
+	scales[menu.name] = make("UIScale", window, {})
+	windows[menu.name] = window
+
+	local header = art("ImageLabel", window, panelImage(280, 64, menu.color, 18, order * 7), menu.color, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, 8),
+		Size = UDim2.fromOffset(280, 64),
+	})
+	text(header, menu.name, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 36)
+
+	local close = art("ImageButton", window, closeImage, rgb(240, 74, 84), {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -16, 0, 16),
+		Size = UDim2.fromOffset(52, 52),
+		AutoButtonColor = false,
+		ZIndex = 3,
+	})
+	text(close, "X", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 28)
+	close.Activated:Connect(function()
+		show(menu.name)
+	end)
+
+	local body = make("Frame", window, {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(20, 60),
+		Size = UDim2.fromOffset(520, 320),
+	})
+	builders[menu.name](body)
+end
+
+local function resize()
+	barScale.Scale = fit()
+	if opened then
+		scales[opened].Scale = fit()
+	end
+end
+
+local camera = workspace.CurrentCamera
+if camera then
+	camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize)
+end
+resize()
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	for _, menu in menus do
+		if input.KeyCode == menu.key then
+			show(menu.name)
+		end
+	end
+end)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">49b0fde1add15feacb1b1aac00000002</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="StarterCharacterScripts" referent="33">
+    <Item class="StarterCharacterScripts" referent="39">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1605,7 +3111,7 @@ end
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPack" referent="34">
+  <Item class="StarterPack" referent="40">
     <Properties>
       <string name="Name">StarterPack</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1619,7 +3125,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000036d</UniqueId>
     </Properties>
   </Item>
-  <Item class="StarterGui" referent="35">
+  <Item class="StarterGui" referent="41">
     <Properties>
       <string name="Name">StarterGui</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1642,7 +3148,7 @@ end
       <token name="VirtualCursorMode">0</token>
     </Properties>
   </Item>
-  <Item class="LocalizationService" referent="36">
+  <Item class="LocalizationService" referent="42">
     <Properties>
       <string name="Name">LocalizationService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1656,7 +3162,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000370</UniqueId>
     </Properties>
   </Item>
-  <Item class="TeleportService" referent="37">
+  <Item class="TeleportService" referent="43">
     <Properties>
       <string name="Name">Teleport Service</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1670,7 +3176,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000374</UniqueId>
     </Properties>
   </Item>
-  <Item class="CollectionService" referent="38">
+  <Item class="CollectionService" referent="44">
     <Properties>
       <string name="Name">CollectionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1684,7 +3190,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000346</UniqueId>
     </Properties>
   </Item>
-  <Item class="PhysicsService" referent="39">
+  <Item class="PhysicsService" referent="45">
     <Properties>
       <string name="Name">PhysicsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1698,7 +3204,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000376</UniqueId>
     </Properties>
   </Item>
-  <Item class="InsertService" referent="40">
+  <Item class="InsertService" referent="46">
     <Properties>
       <string name="Name">InsertService</string>
       <bool name="AllowInsertFreeModels">false</bool>
@@ -1712,7 +3218,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000379</UniqueId>
     </Properties>
-    <Item class="StringValue" referent="41">
+    <Item class="StringValue" referent="47">
       <Properties>
         <string name="Name">InsertionHash</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1728,7 +3234,7 @@ end
       </Properties>
     </Item>
   </Item>
-  <Item class="GamePassService" referent="42">
+  <Item class="GamePassService" referent="48">
     <Properties>
       <string name="Name">GamePassService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1742,7 +3248,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037a</UniqueId>
     </Properties>
   </Item>
-  <Item class="Debris" referent="43">
+  <Item class="Debris" referent="49">
     <Properties>
       <string name="Name">Debris</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1757,7 +3263,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037b</UniqueId>
     </Properties>
   </Item>
-  <Item class="CookiesService" referent="44">
+  <Item class="CookiesService" referent="50">
     <Properties>
       <string name="Name">CookiesService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1771,7 +3277,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037c</UniqueId>
     </Properties>
   </Item>
-  <Item class="Selection" referent="45">
+  <Item class="Selection" referent="51">
     <Properties>
       <string name="Name">Selection</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1785,7 +3291,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037d</UniqueId>
     </Properties>
   </Item>
-  <Item class="VRService" referent="46">
+  <Item class="VRService" referent="52">
     <Properties>
       <string name="Name">VRService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1804,7 +3310,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000381</UniqueId>
     </Properties>
   </Item>
-  <Item class="ContextActionService" referent="47">
+  <Item class="ContextActionService" referent="53">
     <Properties>
       <string name="Name">ContextActionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1818,7 +3324,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000382</UniqueId>
     </Properties>
   </Item>
-  <Item class="ScriptService" referent="48">
+  <Item class="ScriptService" referent="54">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1832,7 +3338,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000383</UniqueId>
     </Properties>
   </Item>
-  <Item class="AssetService" referent="49">
+  <Item class="AssetService" referent="55">
     <Properties>
       <string name="Name">AssetService</string>
       <bool name="AllowInsertFreeAssets">true</bool>
@@ -1847,7 +3353,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000384</UniqueId>
     </Properties>
   </Item>
-  <Item class="TouchInputService" referent="50">
+  <Item class="TouchInputService" referent="56">
     <Properties>
       <string name="Name">TouchInputService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1861,7 +3367,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000386</UniqueId>
     </Properties>
   </Item>
-  <Item class="AvatarSettings" referent="51">
+  <Item class="AvatarSettings" referent="57">
     <Properties>
       <string name="Name">AvatarSettings</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1875,7 +3381,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000038c</UniqueId>
     </Properties>
-    <Item class="AvatarRules" referent="52">
+    <Item class="AvatarRules" referent="58">
       <Properties>
         <string name="Name">DefaultAvatarRules</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1889,7 +3395,7 @@ end
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee3</UniqueId>
       </Properties>
-      <Item class="AvatarBodyRules" referent="53">
+      <Item class="AvatarBodyRules" referent="59">
         <Properties>
           <string name="Name">AvatarBodyRules</string>
           <token name="AppearanceMode">0</token>
@@ -1948,7 +3454,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee4</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarCollisionRules" referent="54">
+      <Item class="AvatarCollisionRules" referent="60">
         <Properties>
           <string name="Name">AvatarCollisionRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -1976,7 +3482,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee5</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAbilityRules" referent="55">
+      <Item class="AvatarAbilityRules" referent="61">
         <Properties>
           <string name="Name">AvatarAbilityRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2004,7 +3510,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee6</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAnimationRules" referent="56">
+      <Item class="AvatarAnimationRules" referent="62">
         <Properties>
           <string name="Name">AvatarAnimationRules</string>
           <token name="AnimationClipsMode">0</token>
@@ -2057,7 +3563,7 @@ end
           <int64 name="WaveEmoteOverride">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarAccessoryRules" referent="57">
+      <Item class="AvatarAccessoryRules" referent="63">
         <Properties>
           <string name="Name">AvatarAccessoryRules</string>
           <token name="AccessoryMode">0</token>
@@ -2107,7 +3613,7 @@ end
           <int64 name="WaistAccessoryOverrideStorage">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarClothingRules" referent="58">
+      <Item class="AvatarClothingRules" referent="64">
         <Properties>
           <string name="Name">AvatarClothingRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2166,7 +3672,7 @@ end
       </Item>
     </Item>
   </Item>
-  <Item class="LodDataService" referent="59">
+  <Item class="LodDataService" referent="65">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2180,7 +3686,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003be</UniqueId>
     </Properties>
   </Item>
-  <Item class="Packages" referent="60">
+  <Item class="Packages" referent="66">
     <Properties>
       <string name="Name">Packages</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2198,7 +3704,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000390</UniqueId>
     </Properties>
   </Item>
-  <Item class="GuidRegistryService" referent="61">
+  <Item class="GuidRegistryService" referent="67">
     <Properties>
       <string name="Name">GuidRegistryService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2212,7 +3718,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000391</UniqueId>
     </Properties>
   </Item>
-  <Item class="ConfigureServerService" referent="62">
+  <Item class="ConfigureServerService" referent="68">
     <Properties>
       <string name="Name">ConfigureServerService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2226,7 +3732,7 @@ end
       <UniqueId name="UniqueId">5c146097571060f00a7981d000000398</UniqueId>
     </Properties>
   </Item>
-  <Item class="DataStoreService" referent="63">
+  <Item class="DataStoreService" referent="69">
     <Properties>
       <string name="Name">DataStoreService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2242,7 +3748,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bc</UniqueId>
     </Properties>
   </Item>
-  <Item class="HttpService" referent="64">
+  <Item class="HttpService" referent="70">
     <Properties>
       <string name="Name">HttpService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2257,7 +3763,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003b0</UniqueId>
     </Properties>
   </Item>
-  <Item class="Lighting" referent="65">
+  <Item class="Lighting" referent="71">
     <Properties>
       <string name="Name">Lighting</string>
       <Color3 name="Ambient">
@@ -2312,7 +3818,7 @@ end
       <string name="TimeOfDay">14:00:00</string>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bd</UniqueId>
     </Properties>
-    <Item class="Sky" referent="66">
+    <Item class="Sky" referent="72">
       <Properties>
         <string name="Name">Sky</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2359,7 +3865,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003cf</UniqueId>
       </Properties>
     </Item>
-    <Item class="SunRaysEffect" referent="67">
+    <Item class="SunRaysEffect" referent="73">
       <Properties>
         <string name="Name">SunRays</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2376,7 +3882,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d0</UniqueId>
       </Properties>
     </Item>
-    <Item class="Atmosphere" referent="68">
+    <Item class="Atmosphere" referent="74">
       <Properties>
         <string name="Name">Atmosphere</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2405,7 +3911,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d1</UniqueId>
       </Properties>
     </Item>
-    <Item class="BloomEffect" referent="69">
+    <Item class="BloomEffect" referent="75">
       <Properties>
         <string name="Name">Bloom</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2423,7 +3929,7 @@ end
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d2</UniqueId>
       </Properties>
     </Item>
-    <Item class="DepthOfFieldEffect" referent="70">
+    <Item class="DepthOfFieldEffect" referent="76">
       <Properties>
         <string name="Name">DepthOfField</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2443,7 +3949,7 @@ end
       </Properties>
     </Item>
   </Item>
-  <Item class="ProximityPromptService" referent="71">
+  <Item class="ProximityPromptService" referent="77">
     <Properties>
       <string name="Name">ProximityPromptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2460,7 +3966,7 @@ end
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bf</UniqueId>
     </Properties>
   </Item>
-  <Item class="ReplicatedStorage" referent="72">
+  <Item class="ReplicatedStorage" referent="78">
     <Properties>
       <string name="Name">ReplicatedStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -2473,7 +3979,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039a</UniqueId>
     </Properties>
-    <Item class="ModuleScript" referent="73">
+    <Item class="ModuleScript" referent="79">
       <Properties>
         <string name="Name">GameAudio</string>
         <BinaryString name="AttributesSerialize">AgAAABAAAABHYW1lQXVkaW9WZXJzaW9uBgAAAAAAABhADAAAAFNraWxsTGlicmFyeQIUAAAAZ2FtZS1hdWRpby9HYW1lQXVkaW8=</BinaryString>
@@ -3197,7 +4703,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef4</UniqueId>
       </Properties>
-      <Item class="Folder" referent="74">
+      <Item class="Folder" referent="80">
         <Properties>
           <string name="Name">Sounds</string>
           <BinaryString name="AttributesSerialize">AQAAAAwAAABTa2lsbExpYnJhcnkCFAAAAGdhbWUtYXVkaW8vR2FtZUF1ZGlv</BinaryString>
@@ -3221,7 +4727,7 @@ return GameAudio
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="75">
+    <Item class="Folder" referent="81">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3243,7 +4749,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">00000000000000000000000000000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="76">
+      <Item class="ModuleScript" referent="82">
         <Properties>
           <string name="Name">MapConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3277,7 +4783,7 @@ return GameAudio
           <UniqueId name="UniqueId">00142f146047d8e5cb1aebae00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="77">
+      <Item class="ModuleScript" referent="83">
         <Properties>
           <string name="Name">MapGenerator</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3297,7 +4803,8 @@ local Biomes = require(script.Parent.Biomes)
 local MapGenerator = {}
 
 local UP = Vector3.new(0, 1, 0)
-local BLEND = 30
+local BLEND = 90
+local STEPS = 32
 
 local PHI = (1 + math.sqrt(5)) / 2
 local ICO_VERTICES = {
@@ -3319,6 +4826,25 @@ end
 
 local function lerp(a, b, t)
 	return a + (b - a) * t
+end
+
+local blended = {}
+
+local function gradient(first, second, t)
+	local step = math.floor(math.clamp(t, 0, 1) * STEPS + 0.5)
+	if first == second or step == 0 then
+		return first
+	end
+	if step == STEPS then
+		return second
+	end
+	local key = first:ToHex() .. second:ToHex() .. step
+	local color = blended[key]
+	if not color then
+		color = first:Lerp(second, step / STEPS)
+		blended[key] = color
+	end
+	return color
 end
 
 local function mix(seed, value)
@@ -3393,6 +4919,13 @@ local function weights(seed, z)
 		return here, Biomes[segmentName(seed, segment + 1)], smooth((BLEND - (length - into)) / BLEND * 0.5)
 	end
 	return here, here, 0
+end
+
+MapGenerator.weights = weights
+
+function MapGenerator.surface(seed, z)
+	local first, second, t = weights(seed, z)
+	return gradient(first.water, second.water, t), gradient(first.ground[2], second.ground[2], t)
 end
 
 local function sampler(seed)
@@ -3483,6 +5016,9 @@ local function blob(list, rng, center, size, color, jitter)
 	end
 	addSolid(list, points, ICO_FACES, color)
 end
+
+MapGenerator.blob = blob
+MapGenerator.prism = prism
 
 local function pick(rng, colors, first)
 	return colors[rng:NextInteger(first or 1, #colors)]
@@ -3596,6 +5132,110 @@ function builders.DeadTree(list, rng, base, colors)
 	return 1.6 * s, 9 * s
 end
 
+function builders.GiantMushroom(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 1.5)
+	local top = base + Vector3.new(rng:NextNumber(-0.8, 0.8), 9 * s, rng:NextNumber(-0.8, 0.8))
+	local cap = pick(rng, colors, 2)
+	local spin = rng:NextNumber(0, 3)
+	prism(list, base, top, 1.4 * s, 0.9 * s, 6, colors[1], spin)
+	prism(list, top - UP * 0.6 * s, top + UP * 1.8 * s, 6 * s, 4.2 * s, 8, cap, spin)
+	prism(list, top + UP * 1.8 * s, top + UP * 3.8 * s, 4.2 * s, 0.6 * s, 8, cap, spin)
+	for k = 1, 4 do
+		local angle = spin + k * math.pi / 2
+		blob(list, rng, top + Vector3.new(math.cos(angle) * 3.6 * s, 2.3 * s, math.sin(angle) * 3.6 * s), 0.7 * s, colors[1], 0.1)
+	end
+	return 2.4 * s, 9 * s
+end
+
+function builders.Cone(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 1.5)
+	local spin = rng:NextNumber(0, 3)
+	local top = base + UP * 8 * s
+	prism(list, base, top, 6.5 * s, 2 * s, 8, colors[1], spin)
+	prism(list, top - UP * 0.2 * s, top + UP * 0.5 * s, 1.9 * s, 1.5 * s, 8, colors[2], spin)
+	blob(list, rng, top + UP * 1.4 * s, 0.9 * s, colors[3], 0.3)
+	return 7 * s, 8 * s
+end
+
+function builders.Stalagmite(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 1.6)
+	local height = rng:NextNumber(7, 13) * s
+	local middle = base + UP * height * 0.6
+	local color = pick(rng, { colors[1], colors[2] })
+	prism(list, base, middle, 2.2 * s, 1 * s, 6, color, 0)
+	prism(list, middle, base + UP * height, 1 * s, 0, 6, color, 0)
+	if rng:NextNumber() < 0.35 then
+		blob(list, rng, base + UP * height, 0.6 * s, colors[3], 0.2)
+	end
+	return 3 * s, height * 0.7
+end
+
+function builders.Lollipop(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 1.4)
+	local yaw = rng:NextNumber(-0.6, 0.6)
+	local face = Vector3.new(math.sin(yaw), 0, math.cos(yaw))
+	local center = base + UP * 10 * s
+	local color = pick(rng, colors, 2)
+	prism(list, base, center, 0.45 * s, 0.4 * s, 6, colors[1], 0)
+	prism(list, center - face * 0.7 * s, center + face * 0.7 * s, 3.4 * s, 3.4 * s, 10, color, 0)
+	prism(list, center - face * 0.9 * s, center + face * 0.9 * s, 2.2 * s, 2.2 * s, 10, colors[1], 0)
+	prism(list, center - face * 1.1 * s, center + face * 1.1 * s, 1.1 * s, 1.1 * s, 10, color, 0)
+	return 1.4 * s, 10 * s
+end
+
+function builders.CandyCane(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 1.3)
+	local yaw = rng:NextNumber(0, math.pi * 2)
+	local out = Vector3.new(math.cos(yaw), 0, math.sin(yaw))
+	local points = {}
+	for k = 0, 6 do
+		table.insert(points, base + UP * k * 1.3 * s)
+	end
+	local turn = points[#points] + out * 1.8 * s
+	for k = 1, 5 do
+		local angle = math.pi - k / 5 * math.pi
+		table.insert(points, turn + out * math.cos(angle) * 1.8 * s + UP * math.sin(angle) * 1.8 * s)
+	end
+	for k = 1, #points - 1 do
+		prism(list, points[k], points[k + 1], 0.65 * s, 0.65 * s, 6, colors[k % 2 + 1], 0)
+	end
+	return 1.4 * s, 8 * s
+end
+
+function builders.Gumdrop(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 2)
+	local color = pick(rng, colors)
+	prism(list, base, base + UP * 1.6 * s, 1.6 * s, 1.35 * s, 8, color, 0)
+	prism(list, base + UP * 1.6 * s, base + UP * 2.6 * s, 1.35 * s, 0.4 * s, 8, color, 0)
+	return nil
+end
+
+local function arch(list, colliders, rng, seed, z, biome)
+	local center, width = MapGenerator.trailAt(seed, z)
+	local span = width + 6
+	local points = {}
+	for k = 0, 10 do
+		local angle = k / 10 * math.pi
+		table.insert(points, center + Vector3.new(-math.cos(angle) * span, math.sin(angle) * 17 - 2, 0))
+	end
+	for k = 1, #points - 1 do
+		local radius = 2.6 + rng:NextNumber(-0.4, 0.6)
+		prism(list, points[k], points[k + 1], radius, radius, 6, biome.rock[rng:NextInteger(1, 2)], rng:NextNumber(0, 3))
+		blob(list, rng, points[k + 1], radius * 1.05, biome.rock[rng:NextInteger(1, 2)], 0.25)
+		if k >= 3 and k <= 7 then
+			local tip = points[k + 1] - UP * rng:NextNumber(3.5, 5.5)
+			local color = biome.decor[1].colors[rng:NextInteger(1, 3)]
+			prism(list, points[k + 1] - UP * 1.5, tip, 0.8, 0, 5, color, 0)
+		end
+	end
+	for _, side in { -1, 1 } do
+		table.insert(colliders, {
+			cframe = CFrame.new(center + Vector3.new(side * span, 4, 0)),
+			size = Vector3.new(4, 10, 4),
+		})
+	end
+end
+
 local function jitter(row, column, salt)
 	return math.noise(row * 0.7373 + salt, column * 0.5917 + 0.31, salt * 0.173)
 end
@@ -3657,20 +5297,20 @@ function MapGenerator.generate(seed, index)
 		normal = normal.Unit
 		local center = (a + b + c) / 3
 		local first, second, t = weights(seed, center.Z)
-		local biome = if rng:NextNumber() < t then second else first
 		local shade = rng:NextInteger(1, 2)
-		local color
-		if center.Y < 2.2 then
-			color = biome.shore[shade]
-		elseif onPath then
-			color = biome.path[shade]
-		elseif center.Y > 40 then
-			color = biome.peak
-		elseif center.Y > 27 or normal.Y < 0.68 then
-			color = biome.rock[shade]
-		else
-			color = biome.ground[shade]
+		local function pickColor(biome)
+			if center.Y < 2.2 then
+				return biome.shore[shade]
+			elseif onPath then
+				return biome.path[shade]
+			elseif center.Y > 40 then
+				return biome.peak
+			elseif center.Y > 27 or normal.Y < 0.68 then
+				return biome.rock[shade]
+			end
+			return biome.ground[shade]
 		end
+		local color = gradient(pickColor(first), pickColor(second), t)
 		table.insert(terrain, { a, b, c, color })
 	end
 
@@ -3692,44 +5332,75 @@ function MapGenerator.generate(seed, index)
 	local colliders = {}
 	local taken = {}
 	local biome = Biomes[MapGenerator.biomeName(seed, startZ + length / 2)]
+	local present = { biome }
+	for _, z in { startZ, startZ + length } do
+		local first, second = weights(seed, z)
+		for _, other in { first, second } do
+			if not table.find(present, other) then
+				table.insert(present, other)
+			end
+		end
+	end
 
-	for _, entry in biome.decor do
-		local placed = 0
-		local spacing = if entry.kind == "Flower" or entry.kind == "Mushroom" then 2.5 else 6.5
-		for _ = 1, entry.count * 12 do
-			if placed >= entry.count then
-				break
-			end
-			local x = rng:NextNumber(-Config.ShoreStart, Config.ShoreStart)
-			local z = startZ + rng:NextNumber(4, length - 4)
-			local center, width = MapGenerator.trailAt(seed, z)
-			if math.abs(x - center.X) < width + 6 or (index == 0 and z < 45 and math.abs(x - center.X) < 25) then
-				continue
-			end
-			local y = heightAt(x, z)
-			if y < 0.6 or y > 42 then
-				continue
-			end
-			local free = true
-			for _, p in taken do
-				if (p.X - x) ^ 2 + (p.Z - z) ^ 2 < spacing * spacing then
-					free = false
+	local function share(source, z)
+		local first, second, t = weights(seed, z)
+		local amount = 0
+		if first == source then
+			amount += 1 - t
+		end
+		if second == source then
+			amount += t
+		end
+		return amount
+	end
+
+	for _, source in present do
+		for _, entry in source.decor do
+			local spacing = if entry.kind == "Flower" or entry.kind == "Mushroom" then 2.5 else 6.5
+			for _ = 1, entry.count do
+				for _ = 1, 12 do
+					local x = rng:NextNumber(-Config.ShoreStart, Config.ShoreStart)
+					local z = startZ + rng:NextNumber(4, length - 4)
+					local center, width = MapGenerator.trailAt(seed, z)
+					if math.abs(x - center.X) < width + 6 or (index == 0 and z < 45 and math.abs(x - center.X) < 25) then
+						continue
+					end
+					local y = heightAt(x, z)
+					if y < 0.6 or y > 42 then
+						continue
+					end
+					local free = true
+					for _, p in taken do
+						if (p.X - x) ^ 2 + (p.Z - z) ^ 2 < spacing * spacing then
+							free = false
+							break
+						end
+					end
+					if not free then
+						continue
+					end
+					if rng:NextNumber() < share(source, z) then
+						table.insert(taken, Vector3.new(x, y, z))
+						local base = Vector3.new(x, y - 0.7, z)
+						local width2, height = builders[entry.kind](decor, rng, base, entry.colors)
+						if width2 then
+							table.insert(colliders, {
+								cframe = CFrame.new(base + UP * height / 2),
+								size = Vector3.new(width2, height, width2),
+							})
+						end
+					end
 					break
 				end
 			end
-			if not free then
-				continue
-			end
-			table.insert(taken, Vector3.new(x, y, z))
-			local base = Vector3.new(x, y - 0.7, z)
-			local width2, height = builders[entry.kind](decor, rng, base, entry.colors)
-			if width2 then
-				table.insert(colliders, {
-					cframe = CFrame.new(base + UP * height / 2),
-					size = Vector3.new(width2, height, width2),
-				})
-			end
-			placed += 1
+		end
+	end
+
+	for _, offset in { 0.25, 0.75 } do
+		local z = startZ + length * offset
+		local caves = Biomes.CrystalCaves
+		if rng:NextNumber() < share(caves, z) then
+			arch(decor, colliders, rng, seed, z, caves)
 		end
 	end
 
@@ -3761,7 +5432,7 @@ return MapGenerator
           <UniqueId name="UniqueId">5503e4f991b29adbcb1aebae00000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="78">
+      <Item class="ModuleScript" referent="84">
         <Properties>
           <string name="Name">Biomes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3780,7 +5451,7 @@ return MapGenerator
 local trunk = rgb(140, 90, 52)
 
 return {
-	Order = { "Meadow", "Beach", "Forest", "Peaks", "Autumn", "Snowfield", "Desert", "Swamp" },
+	Order = { "Meadow", "Beach", "Forest", "Peaks", "Autumn", "Snowfield", "Desert", "Swamp", "CherryBlossom", "Volcano", "CrystalCaves", "MushroomGrove", "CandyLand" },
 
 	Meadow = {
 		left = 9,
@@ -3793,6 +5464,7 @@ return {
 		rock = { rgb(78, 150, 148), rgb(62, 124, 130) },
 		peak = rgb(150, 220, 208),
 		water = rgb(48, 200, 214),
+		cloud = { rgb(255, 255, 255), rgb(196, 226, 255) },
 		decor = {
 			{ kind = "Tree", count = 16, colors = { trunk, rgb(70, 190, 70), rgb(150, 230, 70) } },
 			{ kind = "Rock", count = 7, colors = { rgb(78, 150, 148), rgb(62, 124, 130) } },
@@ -3811,6 +5483,7 @@ return {
 		rock = { rgb(78, 150, 148), rgb(62, 124, 130) },
 		peak = rgb(150, 220, 208),
 		water = rgb(48, 200, 214),
+		cloud = { rgb(255, 250, 234), rgb(255, 206, 170) },
 		decor = {
 			{ kind = "Palm", count = 12, colors = { trunk, rgb(62, 200, 90) } },
 			{ kind = "Rock", count = 9, colors = { rgb(78, 150, 148), rgb(214, 190, 130) } },
@@ -3829,6 +5502,7 @@ return {
 		rock = { rgb(70, 132, 120), rgb(56, 110, 104) },
 		peak = rgb(130, 204, 180),
 		water = rgb(40, 170, 180),
+		cloud = { rgb(232, 250, 236), rgb(150, 208, 180) },
 		decor = {
 			{ kind = "Pine", count = 46, colors = { trunk, rgb(34, 140, 90), rgb(40, 162, 92) } },
 			{ kind = "Tree", count = 8, colors = { trunk, rgb(70, 190, 70), rgb(96, 200, 62) } },
@@ -3847,6 +5521,7 @@ return {
 		rock = { rgb(70, 138, 142), rgb(56, 112, 122) },
 		peak = rgb(176, 236, 224),
 		water = rgb(60, 180, 214),
+		cloud = { rgb(230, 252, 250), rgb(150, 200, 226) },
 		decor = {
 			{ kind = "Rock", count = 26, colors = { rgb(92, 168, 164), rgb(62, 124, 130) } },
 			{ kind = "Crystal", count = 9, colors = { rgb(120, 244, 232), rgb(170, 150, 255) } },
@@ -3865,6 +5540,7 @@ return {
 		rock = { rgb(130, 122, 138), rgb(110, 102, 120) },
 		peak = rgb(186, 178, 196),
 		water = rgb(60, 172, 200),
+		cloud = { rgb(255, 236, 210), rgb(246, 162, 116) },
 		decor = {
 			{ kind = "Tree", count = 26, colors = { trunk, rgb(244, 120, 40), rgb(226, 66, 52) } },
 			{ kind = "Rock", count = 8, colors = { rgb(130, 122, 138), rgb(110, 102, 120) } },
@@ -3883,6 +5559,7 @@ return {
 		rock = { rgb(130, 170, 196), rgb(108, 146, 176) },
 		peak = rgb(255, 255, 255),
 		water = rgb(130, 214, 244),
+		cloud = { rgb(250, 253, 255), rgb(170, 198, 242) },
 		decor = {
 			{ kind = "Pine", count = 26, colors = { trunk, rgb(52, 130, 118), rgb(228, 242, 252) } },
 			{ kind = "Rock", count = 10, colors = { rgb(240, 248, 255), rgb(130, 170, 196) } },
@@ -3901,6 +5578,7 @@ return {
 		rock = { rgb(204, 108, 72), rgb(176, 88, 64) },
 		peak = rgb(244, 164, 112),
 		water = rgb(48, 200, 214),
+		cloud = { rgb(255, 232, 192), rgb(236, 164, 108) },
 		decor = {
 			{ kind = "Cactus", count = 16, colors = { rgb(64, 172, 92), rgb(52, 148, 80) } },
 			{ kind = "Rock", count = 16, colors = { rgb(204, 108, 72), rgb(176, 88, 64) } },
@@ -3918,10 +5596,102 @@ return {
 		rock = { rgb(84, 112, 96), rgb(70, 94, 84) },
 		peak = rgb(140, 176, 150),
 		water = rgb(86, 160, 110),
+		cloud = { rgb(208, 222, 188), rgb(126, 150, 120) },
 		decor = {
 			{ kind = "DeadTree", count = 16, colors = { rgb(104, 82, 66) } },
 			{ kind = "Tree", count = 10, colors = { rgb(104, 82, 66), rgb(82, 140, 60), rgb(122, 164, 60) } },
 			{ kind = "Mushroom", count = 18, colors = { rgb(220, 210, 190), rgb(160, 92, 214), rgb(96, 214, 170) } },
+		},
+	},
+	CherryBlossom = {
+		left = 10,
+		right = 10,
+		hills = 7,
+		rim = 15,
+		ground = { rgb(160, 224, 120), rgb(142, 210, 108) },
+		shore = { rgb(255, 224, 200), rgb(246, 208, 184) },
+		path = { rgb(206, 150, 128), rgb(220, 166, 142) },
+		rock = { rgb(150, 130, 160), rgb(128, 110, 140) },
+		peak = rgb(232, 214, 232),
+		water = rgb(110, 206, 226),
+		cloud = { rgb(255, 240, 248), rgb(255, 178, 208) },
+		decor = {
+			{ kind = "Tree", count = 24, colors = { trunk, rgb(255, 150, 192), rgb(255, 190, 218) } },
+			{ kind = "Rock", count = 6, colors = { rgb(150, 130, 160), rgb(128, 110, 140) } },
+			{ kind = "Flower", count = 48, colors = { rgb(255, 120, 170), rgb(255, 200, 224), rgb(255, 250, 252) } },
+		},
+	},
+	Volcano = {
+		left = 22,
+		right = 22,
+		hills = 13,
+		rim = 24,
+		ground = { rgb(88, 70, 76), rgb(74, 58, 66) },
+		shore = { rgb(62, 46, 52), rgb(52, 38, 44) },
+		path = { rgb(150, 96, 80), rgb(168, 108, 86) },
+		rock = { rgb(56, 44, 54), rgb(44, 34, 44) },
+		peak = rgb(110, 72, 72),
+		water = rgb(255, 112, 36),
+		cloud = { rgb(150, 128, 132), rgb(232, 108, 62) },
+		decor = {
+			{ kind = "Cone", count = 7, colors = { rgb(70, 52, 62), rgb(255, 122, 32), rgb(255, 206, 64) } },
+			{ kind = "Rock", count = 18, colors = { rgb(64, 50, 60), rgb(92, 66, 70) } },
+			{ kind = "DeadTree", count = 9, colors = { rgb(52, 38, 40) } },
+			{ kind = "Crystal", count = 4, colors = { rgb(255, 110, 40), rgb(255, 180, 50) } },
+		},
+	},
+	CrystalCaves = {
+		left = 24,
+		right = 24,
+		hills = 14,
+		rim = 26,
+		ground = { rgb(84, 84, 138), rgb(72, 72, 122) },
+		shore = { rgb(112, 128, 176), rgb(96, 112, 160) },
+		path = { rgb(134, 122, 170), rgb(148, 136, 184) },
+		rock = { rgb(62, 58, 104), rgb(50, 46, 88) },
+		peak = rgb(150, 130, 210),
+		water = rgb(70, 220, 230),
+		cloud = { rgb(198, 184, 246), rgb(108, 96, 184) },
+		decor = {
+			{ kind = "Crystal", count = 26, colors = { rgb(120, 244, 232), rgb(186, 130, 255), rgb(255, 130, 220) } },
+			{ kind = "Stalagmite", count = 22, colors = { rgb(96, 90, 146), rgb(76, 70, 122), rgb(120, 244, 232) } },
+			{ kind = "Rock", count = 12, colors = { rgb(84, 78, 132), rgb(62, 58, 104) } },
+		},
+	},
+	MushroomGrove = {
+		left = 8,
+		right = 8,
+		hills = 8,
+		rim = 16,
+		ground = { rgb(106, 92, 150), rgb(92, 80, 134) },
+		shore = { rgb(180, 160, 190), rgb(164, 144, 176) },
+		path = { rgb(200, 170, 140), rgb(214, 184, 152) },
+		rock = { rgb(90, 100, 130), rgb(74, 82, 112) },
+		peak = rgb(170, 180, 210),
+		water = rgb(90, 190, 200),
+		cloud = { rgb(226, 206, 250), rgb(150, 132, 200) },
+		decor = {
+			{ kind = "GiantMushroom", count = 16, colors = { rgb(236, 226, 208), rgb(226, 70, 100), rgb(170, 96, 222), rgb(70, 190, 200) } },
+			{ kind = "Mushroom", count = 34, colors = { rgb(236, 226, 208), rgb(255, 150, 60), rgb(236, 100, 180), rgb(100, 224, 190) } },
+			{ kind = "Rock", count = 6, colors = { rgb(90, 100, 130), rgb(74, 82, 112) } },
+		},
+	},
+	CandyLand = {
+		left = 7,
+		right = 7,
+		hills = 9,
+		rim = 14,
+		ground = { rgb(255, 172, 208), rgb(255, 154, 196) },
+		shore = { rgb(255, 236, 206), rgb(250, 222, 188) },
+		path = { rgb(150, 94, 70), rgb(168, 108, 80) },
+		rock = { rgb(150, 220, 214), rgb(128, 202, 198) },
+		peak = rgb(255, 250, 252),
+		water = rgb(196, 150, 255),
+		cloud = { rgb(255, 255, 255), rgb(255, 182, 220) },
+		decor = {
+			{ kind = "Lollipop", count = 16, colors = { rgb(255, 250, 244), rgb(255, 86, 130), rgb(110, 190, 255), rgb(255, 206, 70), rgb(130, 222, 120) } },
+			{ kind = "CandyCane", count = 14, colors = { rgb(255, 250, 250), rgb(232, 48, 72) } },
+			{ kind = "Gumdrop", count = 26, colors = { rgb(255, 90, 110), rgb(110, 210, 110), rgb(255, 190, 50), rgb(140, 130, 255) } },
 		},
 	},
 }
@@ -3931,9 +5701,667 @@ return {
           <UniqueId name="UniqueId">286265bb83654189cb1aec6500000000</UniqueId>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="85">
+        <Properties>
+          <string name="Name">BiomeLighting</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local rgb = Color3.fromRGB
+
+local function preset(data)
+	return {
+		Lighting = {
+			ClockTime = data.clock,
+			Brightness = data.brightness,
+			ExposureCompensation = data.exposure,
+			Ambient = data.ambient,
+			OutdoorAmbient = data.outdoor,
+			ColorShift_Top = data.sun,
+			ColorShift_Bottom = data.bounce,
+		},
+		Atmosphere = {
+			Density = data.density,
+			Offset = 0,
+			Color = data.air,
+			Decay = data.decay,
+			Glare = data.glare,
+			Haze = data.haze,
+		},
+		ColorCorrectionEffect = {
+			TintColor = data.tint,
+			Saturation = data.saturation,
+			Contrast = data.contrast,
+			Brightness = 0.02,
+		},
+		BloomEffect = {
+			Intensity = data.bloom,
+			Size = 20,
+			Threshold = 1.7,
+		},
+		SunRaysEffect = {
+			Intensity = data.rays,
+			Spread = 0.6,
+		},
+	}
+end
+
+return {
+	Meadow = preset({
+		clock = 14.2, brightness = 2.6, exposure = 0.05,
+		ambient = rgb(120, 128, 150), outdoor = rgb(150, 165, 185), sun = rgb(255, 236, 190), bounce = rgb(120, 180, 200),
+		density = 0.43, air = rgb(188, 222, 250), decay = rgb(120, 170, 224), glare = 0.2, haze = 1.6,
+		tint = rgb(255, 250, 238), saturation = 0.18, contrast = 0.06, bloom = 0.25, rays = 0.05,
+	}),
+	Beach = preset({
+		clock = 13.2, brightness = 3, exposure = 0.1,
+		ambient = rgb(140, 138, 146), outdoor = rgb(182, 176, 170), sun = rgb(255, 232, 170), bounce = rgb(120, 214, 224),
+		density = 0.42, air = rgb(202, 238, 250), decay = rgb(255, 214, 160), glare = 0.45, haze = 1.5,
+		tint = rgb(255, 247, 232), saturation = 0.22, contrast = 0.05, bloom = 0.35, rays = 0.09,
+	}),
+	Forest = preset({
+		clock = 15.2, brightness = 2.1, exposure = -0.05,
+		ambient = rgb(86, 116, 104), outdoor = rgb(108, 146, 128), sun = rgb(216, 255, 190), bounce = rgb(60, 130, 100),
+		density = 0.48, air = rgb(150, 204, 176), decay = rgb(66, 122, 100), glare = 0.1, haze = 2.2,
+		tint = rgb(232, 255, 238), saturation = 0.14, contrast = 0.1, bloom = 0.25, rays = 0.13,
+	}),
+	Peaks = preset({
+		clock = 10.2, brightness = 2.8, exposure = 0.05,
+		ambient = rgb(108, 128, 160), outdoor = rgb(134, 164, 198), sun = rgb(224, 244, 255), bounce = rgb(90, 160, 180),
+		density = 0.44, air = rgb(160, 206, 244), decay = rgb(90, 130, 200), glare = 0.3, haze = 1.4,
+		tint = rgb(236, 248, 255), saturation = 0.12, contrast = 0.12, bloom = 0.25, rays = 0.06,
+	}),
+	Autumn = preset({
+		clock = 16.6, brightness = 2.5, exposure = 0.05,
+		ambient = rgb(140, 108, 100), outdoor = rgb(172, 132, 112), sun = rgb(255, 184, 104), bounce = rgb(190, 110, 70),
+		density = 0.46, air = rgb(250, 200, 150), decay = rgb(208, 108, 72), glare = 0.6, haze = 2,
+		tint = rgb(255, 232, 208), saturation = 0.2, contrast = 0.08, bloom = 0.4, rays = 0.14,
+	}),
+	Snowfield = preset({
+		clock = 11.4, brightness = 2.2, exposure = -0.1,
+		ambient = rgb(132, 146, 180), outdoor = rgb(158, 176, 210), sun = rgb(230, 240, 255), bounce = rgb(160, 190, 236),
+		density = 0.5, air = rgb(216, 232, 250), decay = rgb(150, 176, 220), glare = 0.1, haze = 2.4,
+		tint = rgb(232, 242, 255), saturation = 0.04, contrast = 0.08, bloom = 0.3, rays = 0.02,
+	}),
+	Desert = preset({
+		clock = 12.6, brightness = 3.1, exposure = 0.08,
+		ambient = rgb(152, 124, 104), outdoor = rgb(190, 154, 122), sun = rgb(255, 214, 140), bounce = rgb(228, 150, 90),
+		density = 0.45, air = rgb(248, 212, 160), decay = rgb(226, 142, 90), glare = 0.7, haze = 2.3,
+		tint = rgb(255, 238, 214), saturation = 0.16, contrast = 0.1, bloom = 0.4, rays = 0.1,
+	}),
+	Swamp = preset({
+		clock = 17.2, brightness = 1.8, exposure = -0.1,
+		ambient = rgb(96, 106, 90), outdoor = rgb(116, 128, 104), sun = rgb(206, 220, 140), bounce = rgb(110, 90, 140),
+		density = 0.54, air = rgb(148, 168, 118), decay = rgb(92, 86, 112), glare = 0.1, haze = 2.8,
+		tint = rgb(234, 240, 214), saturation = 0.02, contrast = 0.1, bloom = 0.35, rays = 0.04,
+	}),
+	CherryBlossom = preset({
+		clock = 15.8, brightness = 2.5, exposure = 0.05,
+		ambient = rgb(148, 122, 140), outdoor = rgb(184, 154, 172), sun = rgb(255, 214, 220), bounce = rgb(220, 150, 180),
+		density = 0.44, air = rgb(252, 214, 230), decay = rgb(226, 150, 190), glare = 0.4, haze = 1.8,
+		tint = rgb(255, 238, 244), saturation = 0.14, contrast = 0.05, bloom = 0.4, rays = 0.09,
+	}),
+	Volcano = preset({
+		clock = 17.4, brightness = 2.2, exposure = 0,
+		ambient = rgb(128, 84, 76), outdoor = rgb(150, 100, 88), sun = rgb(255, 140, 80), bounce = rgb(255, 90, 40),
+		density = 0.5, air = rgb(170, 100, 84), decay = rgb(90, 44, 48), glare = 0.5, haze = 2.6,
+		tint = rgb(255, 226, 210), saturation = 0.14, contrast = 0.14, bloom = 0.55, rays = 0.08,
+	}),
+	CrystalCaves = preset({
+		clock = 18, brightness = 2, exposure = 0.15,
+		ambient = rgb(112, 104, 172), outdoor = rgb(128, 120, 190), sun = rgb(170, 190, 255), bounce = rgb(120, 230, 240),
+		density = 0.5, air = rgb(100, 88, 160), decay = rgb(52, 40, 104), glare = 0.1, haze = 2.4,
+		tint = rgb(232, 232, 255), saturation = 0.18, contrast = 0.1, bloom = 0.6, rays = 0.02,
+	}),
+	MushroomGrove = preset({
+		clock = 16.8, brightness = 2.1, exposure = 0.05,
+		ambient = rgb(120, 100, 152), outdoor = rgb(142, 122, 176), sun = rgb(222, 190, 255), bounce = rgb(110, 190, 190),
+		density = 0.49, air = rgb(178, 156, 214), decay = rgb(110, 82, 160), glare = 0.2, haze = 2.2,
+		tint = rgb(244, 234, 255), saturation = 0.18, contrast = 0.08, bloom = 0.45, rays = 0.08,
+	}),
+	CandyLand = preset({
+		clock = 13.6, brightness = 2.6, exposure = 0.05,
+		ambient = rgb(156, 136, 160), outdoor = rgb(188, 166, 190), sun = rgb(255, 230, 240), bounce = rgb(255, 160, 210),
+		density = 0.42, air = rgb(222, 226, 255), decay = rgb(255, 170, 220), glare = 0.3, haze = 1.5,
+		tint = rgb(255, 244, 252), saturation = 0.2, contrast = 0.04, bloom = 0.35, rays = 0.06,
+	}),
+}
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">08d32f2c9d7974bfcb1b17ee00000002</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="86">
+      <Properties>
+        <string name="Name">Slimes</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">03aa9f0ec8618fe7cb1b136600000000</UniqueId>
+      </Properties>
+      <Item class="ModuleScript" referent="87">
+        <Properties>
+          <string name="Name">SlimeKinds</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local rgb = Color3.fromRGB
+
+return {
+	Meadow = {
+		{ name = "Sprout Slime", color = rgb(96, 220, 84), accent = rgb(40, 160, 60), accessory = "Sprout", health = 100, scale = 1 },
+	},
+	Beach = {
+		{ name = "Starfish Slime", color = rgb(64, 204, 230), accent = rgb(255, 140, 96), accessory = "Starfish", health = 100, scale = 1 },
+	},
+	Forest = {
+		{ name = "Shroom Slime", color = rgb(46, 164, 110), accent = rgb(236, 72, 66), accessory = "Mushroom", health = 125, scale = 1.1 },
+	},
+	Peaks = {
+		{ name = "Crystal Slime", color = rgb(120, 140, 240), accent = rgb(120, 244, 232), accessory = "Crystal", health = 150, scale = 1.15 },
+	},
+	Autumn = {
+		{ name = "Leaf Slime", color = rgb(246, 144, 48), accent = rgb(200, 58, 46), accessory = "Leaf", health = 125, scale = 1.05 },
+	},
+	Snowfield = {
+		{ name = "Frost Slime", color = rgb(164, 222, 255), accent = rgb(255, 255, 255), accessory = "Snowcap", health = 150, scale = 1.1 },
+	},
+	Desert = {
+		{ name = "Cactus Slime", color = rgb(234, 190, 72), accent = rgb(64, 172, 92), accessory = "Cactus", health = 125, scale = 1 },
+	},
+	Swamp = {
+		{ name = "Bog Slime", color = rgb(128, 150, 60), accent = rgb(172, 100, 220), accessory = "Bubbles", health = 150, scale = 1.2 },
+	},
+	CherryBlossom = {
+		{ name = "Blossom Slime", color = rgb(255, 166, 204), accent = rgb(255, 236, 244), accessory = "Blossom", health = 125, scale = 1 },
+	},
+	Volcano = {
+		{ name = "Ember Slime", color = rgb(110, 62, 66), accent = rgb(255, 128, 32), accessory = "Flame", health = 175, scale = 1.15 },
+	},
+	CrystalCaves = {
+		{ name = "Geode Slime", color = rgb(116, 92, 190), accent = rgb(186, 130, 255), accessory = "Crystal", health = 175, scale = 1.1 },
+	},
+	MushroomGrove = {
+		{ name = "Spore Slime", color = rgb(170, 120, 220), accent = rgb(100, 224, 190), accessory = "Mushroom", health = 150, scale = 1.1 },
+	},
+	CandyLand = {
+		{ name = "Gummy Slime", color = rgb(255, 96, 150), accent = rgb(255, 250, 244), accessory = "Sprinkles", health = 125, scale = 1 },
+	},
+}
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">5ae7061df21fe645cb1b136600000003</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="88">
+        <Properties>
+          <string name="Name">SlimeMotion</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local SlimeMotion = {}
+
+function SlimeMotion.sample(slime, now)
+	local from = slime:GetAttribute("From")
+	local to = slime:GetAttribute("To")
+	local start = slime:GetAttribute("HopStart")
+	local duration = slime:GetAttribute("HopTime")
+	local progress = math.clamp((now - start) / duration, 0, 1)
+	local airborne = now >= start and progress < 1
+	local lift = slime:GetAttribute("HopHeight") * 4 * progress * (1 - progress)
+	return from:Lerp(to, progress) + Vector3.new(0, lift, 0), progress, airborne
+end
+
+return SlimeMotion
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">127739c49f5907b4cb1b136600000004</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="89">
+      <Properties>
+        <string name="Name">UI</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">26f03ee457192e02cb1b1aac00000000</UniqueId>
+      </Properties>
+      <Item class="ModuleScript" referent="90">
+        <Properties>
+          <string name="Name">PolyArt</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local PolyArt = {}
+
+local rgb = Color3.fromRGB
+local WHITE = rgb(255, 255, 255)
+local BLACK = rgb(0, 0, 0)
+
+PolyArt.Font = "rbxasset://fonts/families/FredokaOne.json"
+PolyArt.Ink = rgb(44, 38, 62)
+
+function PolyArt.canvas(width, height)
+	return { width = width, height = height, pixels = buffer.create(width * height * 4) }
+end
+
+local function inside(points, x, y)
+	local result = false
+	local j = #points
+	for i = 1, #points do
+		local a, b = points[i], points[j]
+		if (a[2] > y) ~= (b[2] > y) and x < (b[1] - a[1]) * (y - a[2]) / (b[2] - a[2]) + a[1] then
+			result = not result
+		end
+		j = i
+	end
+	return result
+end
+
+function PolyArt.fill(canvas, points, color, clip)
+	local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+	for _, p in points do
+		minX, minY = math.min(minX, p[1]), math.min(minY, p[2])
+		maxX, maxY = math.max(maxX, p[1]), math.max(maxY, p[2])
+	end
+	local r, g, b = color.R * 255, color.G * 255, color.B * 255
+	local pixels = canvas.pixels
+
+	for y = math.max(math.floor(minY), 0), math.min(math.ceil(maxY), canvas.height) - 1 do
+		for x = math.max(math.floor(minX), 0), math.min(math.ceil(maxX), canvas.width) - 1 do
+			local hits = 0
+			for sx = 0, 1 do
+				for sy = 0, 1 do
+					local px, py = x + 0.25 + sx * 0.5, y + 0.25 + sy * 0.5
+					if inside(points, px, py) and (not clip or inside(clip, px, py)) then
+						hits += 1
+					end
+				end
+			end
+			if hits > 0 then
+				local offset = (y * canvas.width + x) * 4
+				local alpha = hits / 4
+				local under = buffer.readu8(pixels, offset + 3) / 255 * (1 - alpha)
+				local total = alpha + under
+				buffer.writeu8(pixels, offset, math.floor((r * alpha + buffer.readu8(pixels, offset) * under) / total + 0.5))
+				buffer.writeu8(pixels, offset + 1, math.floor((g * alpha + buffer.readu8(pixels, offset + 1) * under) / total + 0.5))
+				buffer.writeu8(pixels, offset + 2, math.floor((b * alpha + buffer.readu8(pixels, offset + 2) * under) / total + 0.5))
+				buffer.writeu8(pixels, offset + 3, math.floor(total * 255 + 0.5))
+			end
+		end
+	end
+end
+
+local function octagon(left, top, right, bottom, cut)
+	return {
+		{ left + cut, top }, { right - cut, top }, { right, top + cut }, { right, bottom - cut },
+		{ right - cut, bottom }, { left + cut, bottom }, { left, bottom - cut }, { left, top + cut },
+	}
+end
+
+local function facets(canvas, clip, color, cell, seed)
+	local rng = Random.new(seed)
+	local columns = math.ceil(canvas.width / cell)
+	local rows = math.ceil(canvas.height / cell)
+	local grid = {}
+	for row = 0, rows do
+		grid[row] = {}
+		for column = 0, columns do
+			local x = column * canvas.width / columns
+			local y = row * canvas.height / rows
+			if column > 0 and column < columns then
+				x += rng:NextNumber(-0.3, 0.3) * cell
+			end
+			if row > 0 and row < rows then
+				y += rng:NextNumber(-0.3, 0.3) * cell
+			end
+			grid[row][column] = { x, y }
+		end
+	end
+
+	local function shade(row)
+		local light = 0.08 - row / rows * 0.14 + rng:NextNumber(-0.04, 0.04)
+		return if light > 0 then color:Lerp(WHITE, light) else color:Lerp(BLACK, -light)
+	end
+
+	for row = 0, rows - 1 do
+		for column = 0, columns - 1 do
+			local a, b, c, d = grid[row][column], grid[row][column + 1], grid[row + 1][column + 1], grid[row + 1][column]
+			PolyArt.fill(canvas, { a, b, c }, shade(row), clip)
+			PolyArt.fill(canvas, { a, c, d }, shade(row), clip)
+		end
+	end
+end
+
+function PolyArt.panel(width, height, color, cut, seed, border)
+	local canvas = PolyArt.canvas(width, height)
+	border = border or 4
+	PolyArt.fill(canvas, octagon(0, 0, width, height, cut), PolyArt.Ink)
+	local inner = octagon(border, border, width - border, height - border, cut - border * 0.5)
+	PolyArt.fill(canvas, inner, color)
+	facets(canvas, inner, color, math.max(math.min(width, height) / 3, 28), seed)
+	return canvas
+end
+
+function PolyArt.ribbon(width, height, color, seed)
+	local canvas = PolyArt.canvas(width, height)
+	local notch = height * 0.4
+	local function shape(inset)
+		return {
+			{ inset, inset }, { width - inset, inset }, { width - notch - inset * 0.5, height / 2 },
+			{ width - inset, height - inset }, { inset, height - inset }, { notch + inset * 0.5, height / 2 },
+		}
+	end
+	PolyArt.fill(canvas, shape(0), PolyArt.Ink)
+	local inner = shape(5)
+	PolyArt.fill(canvas, inner, color)
+	facets(canvas, inner, color, height * 0.55, seed)
+	return canvas
+end
+
+local function ngon(x, y, radius, sides, turn)
+	local points = {}
+	for k = 0, sides - 1 do
+		local angle = (turn or 0) + k / sides * math.pi * 2
+		table.insert(points, { x + math.cos(angle) * radius, y + math.sin(angle) * radius })
+	end
+	return points
+end
+
+local function stroke(x1, y1, x2, y2, width)
+	local dx, dy = x2 - x1, y2 - y1
+	local length = math.sqrt(dx * dx + dy * dy)
+	local nx, ny = -dy / length * width / 2, dx / length * width / 2
+	return { { x1 + nx, y1 + ny }, { x2 + nx, y2 + ny }, { x2 - nx, y2 - ny }, { x1 - nx, y1 - ny } }
+end
+
+local function gem(add, x, y, radius, sides, color, turn)
+	local points = ngon(x, y, radius, sides, turn)
+	for k = 1, sides do
+		local light = math.cos((k - 0.5) / sides * math.pi * 2 + (turn or 0) + 2.2) * 0.22
+		local shade = if light > 0 then color:Lerp(WHITE, light) else color:Lerp(BLACK, -light)
+		add({ { x, y }, points[k], points[k % sides + 1] }, shade)
+	end
+end
+
+local function split(add, apex, left, middle, right, color)
+	add({ apex, left, middle }, color:Lerp(WHITE, 0.14))
+	add({ apex, middle, right }, color:Lerp(BLACK, 0.16))
+end
+
+local TRUNK = rgb(150, 98, 58)
+
+local icons = {}
+
+function icons.Bag(add)
+	add(stroke(34, 34, 40, 14, 9), rgb(120, 76, 50))
+	add(stroke(38, 15, 62, 15, 9), rgb(120, 76, 50))
+	add(stroke(60, 14, 66, 34, 9), rgb(120, 76, 50))
+	add({ { 24, 30 }, { 50, 30 }, { 50, 90 }, { 20, 90 }, { 12, 76 } }, rgb(232, 150, 72))
+	add({ { 50, 30 }, { 76, 30 }, { 88, 76 }, { 80, 90 }, { 50, 90 } }, rgb(198, 118, 56))
+	add({ { 22, 30 }, { 78, 30 }, { 72, 54 }, { 50, 62 }, { 28, 54 } }, rgb(176, 98, 48))
+	gem(add, 50, 57, 10, 6, rgb(255, 210, 70))
+end
+
+function icons.Trade(add)
+	add({ { 10, 30 }, { 62, 24 }, { 62, 42 }, { 10, 44 } }, rgb(110, 214, 110))
+	add({ { 60, 10 }, { 92, 33 }, { 60, 54 } }, rgb(76, 180, 86))
+	add({ { 90, 70 }, { 38, 76 }, { 38, 58 }, { 90, 56 } }, rgb(110, 180, 255))
+	add({ { 40, 90 }, { 8, 67 }, { 40, 46 } }, rgb(72, 140, 232))
+end
+
+function icons.Shop(add)
+	add({ { 20, 46 }, { 28, 46 }, { 28, 88 }, { 20, 88 } }, TRUNK)
+	add({ { 72, 46 }, { 80, 46 }, { 80, 88 }, { 72, 88 } }, TRUNK)
+	add({ { 14, 66 }, { 86, 66 }, { 82, 90 }, { 18, 90 } }, rgb(214, 146, 84))
+	for k = 0, 3 do
+		local x = 8 + k * 21
+		local color = if k % 2 == 0 then rgb(240, 74, 84) else rgb(255, 244, 232)
+		add({ { 22 + k * 14, 14 }, { 36 + k * 14, 14 }, { x + 21, 44 }, { x, 44 } }, color)
+		add({ { x, 44 }, { x + 21, 44 }, { x + 10.5, 56 } }, color:Lerp(BLACK, 0.1))
+	end
+	gem(add, 50, 70, 11, 8, rgb(255, 204, 62))
+end
+
+function icons.Meadow(add)
+	add(stroke(50, 50, 50, 94, 7), rgb(74, 168, 64))
+	split(add, { 82, 66 }, { 52, 88 }, { 64, 82 }, { 74, 92 }, rgb(112, 206, 70))
+	for k = 0, 4 do
+		local angle = k / 5 * math.pi * 2 - math.pi / 2
+		gem(add, 50 + math.cos(angle) * 22, 38 + math.sin(angle) * 22, 17, 6, rgb(255, 112, 146), angle)
+	end
+	gem(add, 50, 38, 14, 7, rgb(255, 212, 60))
+end
+
+function icons.Beach(add)
+	add({ { 44, 40 }, { 56, 40 }, { 66, 94 }, { 50, 94 } }, TRUNK)
+	split(add, { 4, 54 }, { 22, 18 }, { 50, 38 }, { 34, 40 }, rgb(70, 200, 96))
+	split(add, { 96, 54 }, { 78, 18 }, { 50, 38 }, { 66, 40 }, rgb(62, 186, 90))
+	split(add, { 50, 6 }, { 32, 24 }, { 50, 40 }, { 70, 22 }, rgb(92, 214, 100))
+	gem(add, 44, 44, 8, 6, rgb(150, 100, 60))
+	gem(add, 58, 46, 8, 6, rgb(128, 84, 52))
+end
+
+function icons.Forest(add)
+	add({ { 43, 76 }, { 57, 76 }, { 57, 95 }, { 43, 95 } }, TRUNK)
+	split(add, { 50, 36 }, { 12, 82 }, { 50, 82 }, { 88, 82 }, rgb(38, 140, 86))
+	split(add, { 50, 20 }, { 20, 62 }, { 50, 62 }, { 80, 62 }, rgb(44, 160, 92))
+	split(add, { 50, 4 }, { 28, 42 }, { 50, 42 }, { 72, 42 }, rgb(58, 182, 100))
+end
+
+function icons.Peaks(add)
+	split(add, { 68, 26 }, { 34, 88 }, { 70, 88 }, { 98, 88 }, rgb(72, 128, 150))
+	split(add, { 40, 10 }, { 2, 88 }, { 44, 88 }, { 76, 88 }, rgb(94, 164, 176))
+	add({ { 40, 10 }, { 56, 40 }, { 46, 35 }, { 40, 44 }, { 32, 34 }, { 25, 40 } }, rgb(236, 252, 250))
+end
+
+function icons.Autumn(add)
+	add(stroke(50, 60, 44, 95, 6), TRUNK)
+	split(add, { 50, 4 }, { 14, 46 }, { 50, 76 }, { 86, 46 }, rgb(244, 128, 42))
+	split(add, { 10, 22 }, { 14, 46 }, { 50, 76 }, { 46, 40 }, rgb(232, 90, 48))
+	split(add, { 90, 22 }, { 54, 40 }, { 50, 76 }, { 86, 46 }, rgb(226, 74, 52))
+	add(stroke(50, 26, 50, 72, 4), rgb(150, 60, 34))
+end
+
+function icons.Snowfield(add)
+	for k = 0, 5 do
+		local angle = k / 6 * math.pi * 2 - math.pi / 2
+		local c, s = math.cos(angle), math.sin(angle)
+		add(stroke(50, 50, 50 + c * 44, 50 + s * 44, 8), rgb(178, 224, 255))
+		for _, side in { -0.8, 0.8 } do
+			add(stroke(50 + c * 26, 50 + s * 26, 50 + c * 26 + math.cos(angle + side) * 14, 50 + s * 26 + math.sin(angle + side) * 14, 6), rgb(212, 240, 255))
+		end
+	end
+	gem(add, 50, 50, 13, 6, rgb(240, 250, 255))
+end
+
+function icons.Desert(add)
+	local green = rgb(70, 176, 94)
+	add(stroke(26, 40, 26, 62, 13), green:Lerp(BLACK, 0.1))
+	add(stroke(26, 58, 48, 58, 13), green:Lerp(BLACK, 0.1))
+	add(stroke(76, 28, 76, 50, 13), green:Lerp(BLACK, 0.18))
+	add(stroke(54, 46, 76, 46, 13), green:Lerp(BLACK, 0.18))
+	split(add, { 50, 6 }, { 38, 20 }, { 50, 20 }, { 62, 20 }, green)
+	add({ { 38, 20 }, { 50, 20 }, { 50, 94 }, { 38, 94 } }, green:Lerp(WHITE, 0.14))
+	add({ { 50, 20 }, { 62, 20 }, { 62, 94 }, { 50, 94 } }, green:Lerp(BLACK, 0.12))
+	gem(add, 50, 8, 8, 6, rgb(255, 108, 140))
+end
+
+function icons.Swamp(add)
+	add(stroke(30, 94, 34, 26, 5), rgb(96, 140, 60))
+	add(stroke(62, 94, 66, 36, 5), rgb(116, 156, 66))
+	add(stroke(34, 16, 32, 46, 14), rgb(140, 92, 60))
+	add(stroke(66, 28, 64, 54, 14), rgb(120, 80, 54))
+	split(add, { 90, 52 }, { 66, 88 }, { 62, 96 }, { 86, 84 }, rgb(120, 162, 62))
+	split(add, { 6, 58 }, { 12, 86 }, { 34, 96 }, { 30, 72 }, rgb(96, 146, 66))
+	gem(add, 50, 80, 9, 7, rgb(176, 104, 224))
+end
+
+function icons.CherryBlossom(add)
+	for k = 0, 4 do
+		local angle = k / 5 * math.pi * 2 - math.pi / 2
+		local function at(radius, turn)
+			return { 50 + math.cos(angle + turn) * radius, 50 + math.sin(angle + turn) * radius }
+		end
+		split(add, { 50, 50 }, at(42, -0.55), at(34, 0), at(42, 0.55), rgb(255, 168, 204))
+		add({ { 50, 50 }, at(42, -0.55), at(46, -0.25), at(34, 0) }, rgb(255, 196, 222))
+		add({ { 50, 50 }, at(34, 0), at(46, 0.25), at(42, 0.55) }, rgb(244, 140, 184))
+	end
+	gem(add, 50, 50, 12, 6, rgb(255, 214, 80))
+end
+
+function icons.Volcano(add)
+	split(add, { 50, 24 }, { 4, 94 }, { 48, 94 }, { 96, 94 }, rgb(98, 70, 80))
+	add({ { 34, 46 }, { 42, 34 }, { 58, 34 }, { 66, 46 }, { 58, 44 }, { 54, 66 }, { 48, 46 }, { 42, 56 } }, rgb(255, 126, 34))
+	gem(add, 50, 22, 10, 6, rgb(255, 156, 44))
+	gem(add, 36, 12, 7, 5, rgb(255, 96, 40))
+	gem(add, 66, 10, 8, 5, rgb(255, 204, 70))
+end
+
+function icons.CrystalCaves(add)
+	split(add, { 14, 36 }, { 8, 70 }, { 24, 92 }, { 40, 66 }, rgb(120, 232, 240))
+	split(add, { 86, 30 }, { 58, 64 }, { 74, 92 }, { 92, 66 }, rgb(236, 130, 224))
+	split(add, { 50, 4 }, { 30, 38 }, { 50, 94 }, { 70, 38 }, rgb(166, 124, 250))
+end
+
+function icons.MushroomGrove(add)
+	add({ { 38, 46 }, { 62, 46 }, { 68, 92 }, { 32, 92 } }, rgb(240, 228, 208))
+	split(add, { 50, 8 }, { 8, 54 }, { 50, 62 }, { 92, 54 }, rgb(224, 74, 112))
+	gem(add, 36, 40, 8, 6, rgb(255, 244, 232))
+	gem(add, 62, 30, 6, 6, rgb(255, 244, 232))
+	gem(add, 68, 48, 7, 6, rgb(255, 244, 232))
+end
+
+function icons.CandyLand(add)
+	add(stroke(50, 56, 50, 96, 8), rgb(255, 248, 240))
+	gem(add, 50, 38, 34, 10, rgb(255, 92, 138))
+	gem(add, 50, 38, 23, 10, rgb(255, 244, 236), 0.3)
+	gem(add, 50, 38, 13, 10, rgb(112, 190, 255), 0.6)
+end
+
+function PolyArt.icon(name, size)
+	local canvas = PolyArt.canvas(size, size)
+	local scale = size * 0.92 / 100
+	local edge = math.max(size / 36, 1.5)
+	local margin = size * 0.04
+	local shapes = {}
+	icons[name](function(points, color)
+		table.insert(shapes, { points, color })
+	end)
+
+	local function place(points, dx, dy)
+		local moved = {}
+		for i, p in points do
+			moved[i] = { p[1] * scale + margin + dx, p[2] * scale + margin + dy }
+		end
+		return moved
+	end
+
+	for _, shape in shapes do
+		for k = 0, 7 do
+			local angle = k / 8 * math.pi * 2
+			PolyArt.fill(canvas, place(shape[1], math.cos(angle) * edge, math.sin(angle) * edge), PolyArt.Ink)
+		end
+	end
+	for _, shape in shapes do
+		PolyArt.fill(canvas, place(shape[1], 0, 0), shape[2])
+	end
+	return canvas
+end
+
+function PolyArt.write(image, canvas)
+	image:WritePixelsBuffer(Vector2.zero, Vector2.new(canvas.width, canvas.height), canvas.pixels)
+end
+
+function PolyArt.image(canvas)
+	local ok, image = pcall(function()
+		local result = game:GetService("AssetService"):CreateEditableImage({ Size = Vector2.new(canvas.width, canvas.height) })
+		assert(result, "EditableImage memory budget exceeded")
+		PolyArt.write(result, canvas)
+		return result
+	end)
+	if not ok then
+		warn("UI art unavailable: " .. tostring(image))
+		return nil
+	end
+	return image
+end
+
+return PolyArt
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">1b43801ab12184d3cb1b1aac00000003</UniqueId>
+        </Properties>
+      </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="79">
+  <Item class="ServerScriptService" referent="91">
     <Properties>
       <string name="Name">ServerScriptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3947,7 +6375,7 @@ return {
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039b</UniqueId>
     </Properties>
-    <Item class="Folder" referent="80">
+    <Item class="Folder" referent="92">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -3969,7 +6397,7 @@ return {
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">1c5aece9093a687dcb1aebae00000000</UniqueId>
       </Properties>
-      <Item class="Script" referent="81">
+      <Item class="Script" referent="93">
         <Properties>
           <string name="Name">Lighting</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4037,13 +6465,15 @@ local depth = Lighting:FindFirstChildOfClass("DepthOfFieldEffect")
 if depth then
 	depth.Enabled = false
 end
+
+game:GetService("ReplicatedStorage"):SetAttribute("LightingReady", true)
 ]]></string>
           <int64 name="SourceAssetId">-1</int64>
           <BinaryString name="Tags"></BinaryString>
           <UniqueId name="UniqueId">3c45fc52de93acbecb1aebae00000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="82">
+      <Item class="Script" referent="94">
         <Properties>
           <string name="Name">MapServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4069,6 +6499,7 @@ local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local seed = if Config.Seed ~= 0 then Config.Seed else Random.new():NextInteger(1, 1000000)
 local THICKNESS = 1
 local ALWAYS_LOADED = 5
+local STRIPS = 12
 
 local baseplate = workspace:FindFirstChild("Baseplate")
 if baseplate then
@@ -4156,16 +6587,29 @@ local function buildChunk(index)
 		block(model, Vector3.new(Config.HalfWidth * 2, 160, 2), CFrame.new(0, 60, Config.StartShore - 4))
 	end
 
-	local seabed = block(model, Vector3.new(1200, 2, length), CFrame.new(0, Config.SeaFloor - 1.5, middle))
-	seabed.Color = data.ground
-	seabed.Transparency = 0
+	local startZ = index * length
+	local nearWater, nearGround = MapGenerator.surface(seed, startZ)
+	local farWater, farGround = MapGenerator.surface(seed, startZ + length)
+	local middleWater, middleGround = MapGenerator.surface(seed, middle)
+	local uniform = nearWater == farWater and nearWater == middleWater and nearGround == farGround and nearGround == middleGround
+	local strips = if uniform then 1 else STRIPS
+	local depth = length / strips
 
-	local water = block(model, Vector3.new(1200, 1, length), CFrame.new(0, -0.5, middle))
-	water.Name = "Water"
-	water.Color = data.water
-	water.Transparency = 0.3
-	water.CanCollide = false
-	water.CanQuery = false
+	for strip = 1, strips do
+		local z = startZ + (strip - 0.5) * depth
+		local waterColor, groundColor = MapGenerator.surface(seed, z)
+
+		local seabed = block(model, Vector3.new(1200, 2, depth), CFrame.new(0, Config.SeaFloor - 1.5, z))
+		seabed.Color = groundColor
+		seabed.Transparency = 0
+
+		local water = block(model, Vector3.new(1200, 1, depth), CFrame.new(0, -0.5, z))
+		water.Name = "Water"
+		water.Color = waterColor
+		water.Transparency = 0.3
+		water.CanCollide = false
+		water.CanQuery = false
+	end
 
 	model.Parent = trail
 	chunks[index] = model
@@ -4274,8 +6718,363 @@ end
         </Properties>
       </Item>
     </Item>
+    <Item class="Folder" referent="95">
+      <Properties>
+        <string name="Name">Slimes</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">5f7c2777bb0d66f7cb1b136600000001</UniqueId>
+      </Properties>
+      <Item class="Script" referent="96">
+        <Properties>
+          <string name="Name">SlimeServer</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local Config = require(Map:WaitForChild("MapConfig"))
+local MapGenerator = require(Map:WaitForChild("MapGenerator"))
+local Slimes = ReplicatedStorage:WaitForChild("Slimes")
+local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
+local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
+
+while not ReplicatedStorage:GetAttribute("MapSeed") do
+	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
+end
+
+local seed = ReplicatedStorage:GetAttribute("MapSeed")
+local trail = workspace:WaitForChild("Trail")
+
+local PER_CHUNK = 6
+local SIZE = 0.8
+local RESPAWN_TIME = 20
+local SAFE_Z = 100
+local SIGHT = 45
+local CONTACT_DAMAGE = 8
+local CONTACT_COOLDOWN = 1
+local ATTACK_DAMAGE = 25
+local ATTACK_COOLDOWN = 0.4
+local ATTACK_RANGE = 8
+local WINDUP = 0.18
+
+local folder = Instance.new("Folder")
+folder.Name = "Slimes"
+folder.Parent = workspace
+
+local attack = Instance.new("RemoteEvent")
+attack.Name = "SlimeAttack"
+attack.Parent = ReplicatedStorage
+
+local rng = Random.new()
+local alive = {}
+local chunks = {}
+local lastAttack = {}
+
+local params = RaycastParams.new()
+params.FilterType = Enum.RaycastFilterType.Include
+params.FilterDescendantsInstances = { trail }
+
+local function ground(x, z)
+	local result = workspace:Raycast(Vector3.new(x, 200, z), Vector3.new(0, -240, 0), params)
+	if result and result.Instance:IsA("WedgePart") and result.Position.Y >= 0.6 then
+		return result.Position
+	end
+	return nil
+end
+
+local function reachable(from, to)
+	if math.abs(to.Y - from.Y) > 6 then
+		return false
+	end
+	local lift = Vector3.new(0, 2, 0)
+	local result = workspace:Raycast(from + lift, to - from, params)
+	return not result or result.Instance:IsA("WedgePart")
+end
+
+local function roots()
+	local list = {}
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if root and humanoid and humanoid.Health > 0 then
+			table.insert(list, { player = player, root = root, humanoid = humanoid })
+		end
+	end
+	return list
+end
+
+local function flat(vector)
+	return Vector3.new(vector.X, 0, vector.Z)
+end
+
+local function hop(slime, from, to, delay, duration, height)
+	local config = slime.config
+	config:SetAttribute("From", from)
+	config:SetAttribute("To", to)
+	config:SetAttribute("HopTime", duration)
+	config:SetAttribute("HopHeight", height)
+	config:SetAttribute("HopStart", workspace:GetServerTimeNow() + delay)
+end
+
+local function spawnSlime(index, record, avoid)
+	for _ = 1, 12 do
+		local z = index * Config.ChunkLength + rng:NextNumber(8, Config.ChunkLength - 8)
+		if z < SAFE_Z then
+			continue
+		end
+		local center, width = MapGenerator.trailAt(seed, z)
+		local x = math.clamp(center.X + rng:NextNumber(-width - 22, width + 22), -90, 90)
+		local position = ground(x, z)
+		if not position then
+			continue
+		end
+		local near = false
+		for _, entry in avoid do
+			if (entry.root.Position - position).Magnitude < 50 then
+				near = true
+				break
+			end
+		end
+		if near then
+			continue
+		end
+
+		local biome = MapGenerator.biomeName(seed, z)
+		local list = SlimeKinds[biome]
+		local choice = rng:NextInteger(1, #list)
+		local kind = list[choice]
+		local scale = kind.scale * SIZE * rng:NextNumber(0.85, 1.15)
+
+		local config = Instance.new("Configuration")
+		config.Name = "Slime"
+		config:SetAttribute("Biome", biome)
+		config:SetAttribute("Kind", choice)
+		config:SetAttribute("Scale", scale)
+		config:SetAttribute("MaxHealth", kind.health)
+		config:SetAttribute("Health", kind.health)
+		config:SetAttribute("Dead", false)
+
+		local slime = {
+			config = config,
+			record = record,
+			home = position,
+			radius = 2.7 * scale,
+			health = kind.health,
+			nextHop = workspace:GetServerTimeNow() + rng:NextNumber(0.5, 3),
+			lastTouch = 0,
+		}
+		hop(slime, position, position, -1, 0.5, 0)
+		config.Parent = folder
+		alive[slime] = true
+		record.count += 1
+		return
+	end
+end
+
+local function think(slime, now, targets)
+	local from = slime.config:GetAttribute("To")
+	local best, distance = nil, SIGHT
+	for _, entry in targets do
+		local d = flat(entry.root.Position - from).Magnitude
+		if d < distance and entry.root.Position.Z > SAFE_Z - 20 then
+			best, distance = entry, d
+		end
+	end
+
+	local goal
+	if best then
+		local offset = flat(best.root.Position - from)
+		local step = math.min(math.max(offset.Magnitude - slime.radius * 0.5, 0), 7)
+		goal = from + (if offset.Magnitude > 0.1 then offset.Unit * step else Vector3.zero)
+	else
+		goal = slime.home + Vector3.new(rng:NextNumber(-6, 6), 0, rng:NextNumber(-6, 6))
+	end
+
+	local to = ground(goal.X, goal.Z)
+	if not to or not reachable(from, to) then
+		local angle = rng:NextNumber(0, math.pi * 2)
+		to = ground(from.X + math.cos(angle) * 3, from.Z + math.sin(angle) * 3)
+		if not to or not reachable(from, to) then
+			to = from
+		end
+	end
+
+	local duration = if best then 0.55 else 0.65
+	hop(slime, from, to, WINDUP, duration, if best then 3.4 else 2.4)
+	slime.nextHop = now + WINDUP + duration + (if best then rng:NextNumber(0.3, 0.6) else rng:NextNumber(1.2, 3))
+end
+
+local function remove(slime)
+	alive[slime] = nil
+	slime.record.count -= 1
+	slime.config:Destroy()
+end
+
+local function damage(slime, amount, source)
+	slime.health = math.max(slime.health - amount, 0)
+	local config = slime.config
+	local now = workspace:GetServerTimeNow()
+	local current = SlimeMotion.sample(config, now)
+	local floor = ground(current.X, current.Z) or config:GetAttribute("To")
+	config:SetAttribute("Health", slime.health)
+
+	if slime.health <= 0 then
+		alive[slime] = nil
+		slime.record.count -= 1
+		slime.record.nextRespawn = now + RESPAWN_TIME
+		hop(slime, floor, floor, -1, 0.5, 0)
+		config:SetAttribute("Dead", true)
+		task.delay(1.5, config.Destroy, config)
+		return
+	end
+
+	local away = flat(floor - source)
+	away = if away.Magnitude > 0.1 then away.Unit * 3 else Vector3.zero
+	local to = ground(floor.X + away.X, floor.Z + away.Z)
+	if not to or not reachable(floor, to) then
+		to = floor
+	end
+	hop(slime, floor, to, 0, 0.3, 1.2)
+	slime.nextHop = now + 0.6
+end
+
+attack.OnServerEvent:Connect(function(player)
+	local now = os.clock()
+	if now - (lastAttack[player] or 0) < ATTACK_COOLDOWN then
+		return
+	end
+	lastAttack[player] = now
+
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+
+	local best, bestDistance = nil, ATTACK_RANGE
+	local time = workspace:GetServerTimeNow()
+	for slime in alive do
+		local offset = SlimeMotion.sample(slime.config, time) - root.Position
+		local distance = flat(offset).Magnitude - slime.radius
+		if distance < bestDistance and math.abs(offset.Y) < 9 then
+			best, bestDistance = slime, distance
+		end
+	end
+	if best then
+		damage(best, ATTACK_DAMAGE, root.Position)
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	lastAttack[player] = nil
+end)
+
+local function manageChunks(targets)
+	local wanted = {}
+	for _, entry in targets do
+		local current = math.max(math.floor(entry.root.Position.Z / Config.ChunkLength), 0)
+		for index = math.max(current - 1, 0), current + 3 do
+			if trail:FindFirstChild("Chunk" .. index) then
+				wanted[index] = true
+			end
+		end
+	end
+
+	for index, record in chunks do
+		if not wanted[index] or trail:FindFirstChild("Chunk" .. index) ~= record.model then
+			for slime in alive do
+				if slime.record == record then
+					remove(slime)
+				end
+			end
+			chunks[index] = nil
+		end
+	end
+
+	local now = workspace:GetServerTimeNow()
+	for index in wanted do
+		local record = chunks[index]
+		if not record then
+			record = { model = trail:FindFirstChild("Chunk" .. index), count = 0, nextRespawn = 0 }
+			chunks[index] = record
+			for _ = 1, PER_CHUNK do
+				spawnSlime(index, record, targets)
+			end
+		elseif record.count < PER_CHUNK and now >= record.nextRespawn then
+			record.nextRespawn = now + RESPAWN_TIME
+			spawnSlime(index, record, targets)
+		end
+	end
+end
+
+local nextManage = 0
+
+while true do
+	local now = workspace:GetServerTimeNow()
+	local targets = roots()
+
+	if now >= nextManage then
+		nextManage = now + 1
+		manageChunks(targets)
+	end
+
+	for slime in alive do
+		if now >= slime.nextHop then
+			think(slime, now, targets)
+		end
+		local position = SlimeMotion.sample(slime.config, now)
+		if now - slime.lastTouch >= CONTACT_COOLDOWN then
+			for _, entry in targets do
+				local offset = entry.root.Position - position
+				if flat(offset).Magnitude < slime.radius + 1.2 and math.abs(offset.Y) < 5 then
+					slime.lastTouch = now
+					entry.humanoid:TakeDamage(CONTACT_DAMAGE)
+				end
+			end
+		end
+	end
+
+	task.wait(0.1)
+end
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">2b8059d270093f97cb1b136600000005</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
   </Item>
-  <Item class="ServerStorage" referent="83">
+  <Item class="ServerStorage" referent="97">
     <Properties>
       <string name="Name">ServerStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4288,7 +7087,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039c</UniqueId>
     </Properties>
-    <Item class="Folder" referent="84">
+    <Item class="Folder" referent="98">
       <Properties>
         <string name="Name">.build</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4310,7 +7109,7 @@ end
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef1</UniqueId>
       </Properties>
-      <Item class="Script" referent="85">
+      <Item class="Script" referent="99">
         <Properties>
           <string name="Name">notes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4335,7 +7134,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef2</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="86">
+      <Item class="Script" referent="100">
         <Properties>
           <string name="Name">task</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4361,7 +7160,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       </Item>
     </Item>
   </Item>
-  <Item class="ServiceVisibilityService" referent="87">
+  <Item class="ServiceVisibilityService" referent="101">
     <Properties>
       <string name="Name">ServiceVisibilityService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4377,7 +7176,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <BinaryString name="VisibleServices"><![CDATA[AQAAAAIQAAAAVm9pY2VDaGF0U2VydmljZQ==]]></BinaryString>
     </Properties>
   </Item>
-  <Item class="Teams" referent="88">
+  <Item class="Teams" referent="102">
     <Properties>
       <string name="Name">Teams</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4391,7 +7190,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c0</UniqueId>
     </Properties>
   </Item>
-  <Item class="TestService" referent="89">
+  <Item class="TestService" referent="103">
     <Properties>
       <string name="Name">TestService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4414,7 +7213,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c1</UniqueId>
     </Properties>
   </Item>
-  <Item class="UGCAvatarService" referent="90">
+  <Item class="UGCAvatarService" referent="104">
     <Properties>
       <string name="Name">UGCAvatarService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4428,7 +7227,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c2</UniqueId>
     </Properties>
   </Item>
-  <Item class="VideoService" referent="91">
+  <Item class="VideoService" referent="105">
     <Properties>
       <string name="Name">VideoService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4442,7 +7241,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003e7</UniqueId>
     </Properties>
   </Item>
-  <Item class="VoiceChatService" referent="92">
+  <Item class="VoiceChatService" referent="106">
     <Properties>
       <string name="Name">VoiceChatService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4460,7 +7259,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <token name="UseAudioApi">2</token>
     </Properties>
   </Item>
-  <Item class="BranchService" referent="93">
+  <Item class="BranchService" referent="107">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -4476,7 +7275,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000edd</UniqueId>
     </Properties>
   </Item>
-  <Item class="PermissionsService" referent="94">
+  <Item class="PermissionsService" referent="108">
     <Properties>
       <string name="Name">PermissionsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>

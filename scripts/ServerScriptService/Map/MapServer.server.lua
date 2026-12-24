@@ -8,6 +8,7 @@ local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local seed = if Config.Seed ~= 0 then Config.Seed else Random.new():NextInteger(1, 1000000)
 local THICKNESS = 1
 local ALWAYS_LOADED = 5
+local STRIPS = 12
 
 local baseplate = workspace:FindFirstChild("Baseplate")
 if baseplate then
@@ -95,16 +96,29 @@ local function buildChunk(index)
 		block(model, Vector3.new(Config.HalfWidth * 2, 160, 2), CFrame.new(0, 60, Config.StartShore - 4))
 	end
 
-	local seabed = block(model, Vector3.new(1200, 2, length), CFrame.new(0, Config.SeaFloor - 1.5, middle))
-	seabed.Color = data.ground
-	seabed.Transparency = 0
+	local startZ = index * length
+	local nearWater, nearGround = MapGenerator.surface(seed, startZ)
+	local farWater, farGround = MapGenerator.surface(seed, startZ + length)
+	local middleWater, middleGround = MapGenerator.surface(seed, middle)
+	local uniform = nearWater == farWater and nearWater == middleWater and nearGround == farGround and nearGround == middleGround
+	local strips = if uniform then 1 else STRIPS
+	local depth = length / strips
 
-	local water = block(model, Vector3.new(1200, 1, length), CFrame.new(0, -0.5, middle))
-	water.Name = "Water"
-	water.Color = data.water
-	water.Transparency = 0.3
-	water.CanCollide = false
-	water.CanQuery = false
+	for strip = 1, strips do
+		local z = startZ + (strip - 0.5) * depth
+		local waterColor, groundColor = MapGenerator.surface(seed, z)
+
+		local seabed = block(model, Vector3.new(1200, 2, depth), CFrame.new(0, Config.SeaFloor - 1.5, z))
+		seabed.Color = groundColor
+		seabed.Transparency = 0
+
+		local water = block(model, Vector3.new(1200, 1, depth), CFrame.new(0, -0.5, z))
+		water.Name = "Water"
+		water.Color = waterColor
+		water.Transparency = 0.3
+		water.CanCollide = false
+		water.CanQuery = false
+	end
 
 	model.Parent = trail
 	chunks[index] = model

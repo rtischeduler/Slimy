@@ -50,3 +50,5 @@ local depth = Lighting:FindFirstChildOfClass("DepthOfFieldEffect")
 if depth then
 	depth.Enabled = false
 end
+
+game:GetService("ReplicatedStorage"):SetAttribute("LightingReady", true)

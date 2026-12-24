@@ -4,7 +4,8 @@ local Biomes = require(script.Parent.Biomes)
 local MapGenerator = {}
 
 local UP = Vector3.new(0, 1, 0)
-local BLEND = 30
+local BLEND = 90
+local STEPS = 32
 
 local PHI = (1 + math.sqrt(5)) / 2
 local ICO_VERTICES = {
@@ -26,6 +27,25 @@ end
 
 local function lerp(a, b, t)
 	return a + (b - a) * t
+end
+
+local blended = {}
+
+local function gradient(first, second, t)
+	local step = math.floor(math.clamp(t, 0, 1) * STEPS + 0.5)
+	if first == second or step == 0 then
+		return first
+	end
+	if step == STEPS then
+		return second
+	end
+	local key = first:ToHex() .. second:ToHex() .. step
+	local color = blended[key]
+	if not color then
+		color = first:Lerp(second, step / STEPS)
+		blended[key] = color
+	end
+	return color
 end
 
 local function mix(seed, value)
@@ -100,6 +120,13 @@ local function weights(seed, z)
 		return here, Biomes[segmentName(seed, segment + 1)], smooth((BLEND - (length - into)) / BLEND * 0.5)
 	end
 	return here, here, 0
+end
+
+MapGenerator.weights = weights
+
+function MapGenerator.surface(seed, z)
+	local first, second, t = weights(seed, z)
+	return gradient(first.water, second.water, t), gradient(first.ground[2], second.ground[2], t)
 end
 
 local function sampler(seed)
@@ -190,6 +217,9 @@ local function blob(list, rng, center, size, color, jitter)
 	end
 	addSolid(list, points, ICO_FACES, color)
 end
+
+MapGenerator.blob = blob
+MapGenerator.prism = prism
 
 local function pick(rng, colors, first)
 	return colors[rng:NextInteger(first or 1, #colors)]
@@ -303,6 +333,110 @@ function builders.DeadTree(list, rng, base, colors)
 	return 1.6 * s, 9 * s
 end
 
+function builders.GiantMushroom(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 1.5)
+	local top = base + Vector3.new(rng:NextNumber(-0.8, 0.8), 9 * s, rng:NextNumber(-0.8, 0.8))
+	local cap = pick(rng, colors, 2)
+	local spin = rng:NextNumber(0, 3)
+	prism(list, base, top, 1.4 * s, 0.9 * s, 6, colors[1], spin)
+	prism(list, top - UP * 0.6 * s, top + UP * 1.8 * s, 6 * s, 4.2 * s, 8, cap, spin)
+	prism(list, top + UP * 1.8 * s, top + UP * 3.8 * s, 4.2 * s, 0.6 * s, 8, cap, spin)
+	for k = 1, 4 do
+		local angle = spin + k * math.pi / 2
+		blob(list, rng, top + Vector3.new(math.cos(angle) * 3.6 * s, 2.3 * s, math.sin(angle) * 3.6 * s), 0.7 * s, colors[1], 0.1)
+	end
+	return 2.4 * s, 9 * s
+end
+
+function builders.Cone(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 1.5)
+	local spin = rng:NextNumber(0, 3)
+	local top = base + UP * 8 * s
+	prism(list, base, top, 6.5 * s, 2 * s, 8, colors[1], spin)
+	prism(list, top - UP * 0.2 * s, top + UP * 0.5 * s, 1.9 * s, 1.5 * s, 8, colors[2], spin)
+	blob(list, rng, top + UP * 1.4 * s, 0.9 * s, colors[3], 0.3)
+	return 7 * s, 8 * s
+end
+
+function builders.Stalagmite(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 1.6)
+	local height = rng:NextNumber(7, 13) * s
+	local middle = base + UP * height * 0.6
+	local color = pick(rng, { colors[1], colors[2] })
+	prism(list, base, middle, 2.2 * s, 1 * s, 6, color, 0)
+	prism(list, middle, base + UP * height, 1 * s, 0, 6, color, 0)
+	if rng:NextNumber() < 0.35 then
+		blob(list, rng, base + UP * height, 0.6 * s, colors[3], 0.2)
+	end
+	return 3 * s, height * 0.7
+end
+
+function builders.Lollipop(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 1.4)
+	local yaw = rng:NextNumber(-0.6, 0.6)
+	local face = Vector3.new(math.sin(yaw), 0, math.cos(yaw))
+	local center = base + UP * 10 * s
+	local color = pick(rng, colors, 2)
+	prism(list, base, center, 0.45 * s, 0.4 * s, 6, colors[1], 0)
+	prism(list, center - face * 0.7 * s, center + face * 0.7 * s, 3.4 * s, 3.4 * s, 10, color, 0)
+	prism(list, center - face * 0.9 * s, center + face * 0.9 * s, 2.2 * s, 2.2 * s, 10, colors[1], 0)
+	prism(list, center - face * 1.1 * s, center + face * 1.1 * s, 1.1 * s, 1.1 * s, 10, color, 0)
+	return 1.4 * s, 10 * s
+end
+
+function builders.CandyCane(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 1.3)
+	local yaw = rng:NextNumber(0, math.pi * 2)
+	local out = Vector3.new(math.cos(yaw), 0, math.sin(yaw))
+	local points = {}
+	for k = 0, 6 do
+		table.insert(points, base + UP * k * 1.3 * s)
+	end
+	local turn = points[#points] + out * 1.8 * s
+	for k = 1, 5 do
+		local angle = math.pi - k / 5 * math.pi
+		table.insert(points, turn + out * math.cos(angle) * 1.8 * s + UP * math.sin(angle) * 1.8 * s)
+	end
+	for k = 1, #points - 1 do
+		prism(list, points[k], points[k + 1], 0.65 * s, 0.65 * s, 6, colors[k % 2 + 1], 0)
+	end
+	return 1.4 * s, 8 * s
+end
+
+function builders.Gumdrop(list, rng, base, colors)
+	local s = rng:NextNumber(0.8, 2)
+	local color = pick(rng, colors)
+	prism(list, base, base + UP * 1.6 * s, 1.6 * s, 1.35 * s, 8, color, 0)
+	prism(list, base + UP * 1.6 * s, base + UP * 2.6 * s, 1.35 * s, 0.4 * s, 8, color, 0)
+	return nil
+end
+
+local function arch(list, colliders, rng, seed, z, biome)
+	local center, width = MapGenerator.trailAt(seed, z)
+	local span = width + 6
+	local points = {}
+	for k = 0, 10 do
+		local angle = k / 10 * math.pi
+		table.insert(points, center + Vector3.new(-math.cos(angle) * span, math.sin(angle) * 17 - 2, 0))
+	end
+	for k = 1, #points - 1 do
+		local radius = 2.6 + rng:NextNumber(-0.4, 0.6)
+		prism(list, points[k], points[k + 1], radius, radius, 6, biome.rock[rng:NextInteger(1, 2)], rng:NextNumber(0, 3))
+		blob(list, rng, points[k + 1], radius * 1.05, biome.rock[rng:NextInteger(1, 2)], 0.25)
+		if k >= 3 and k <= 7 then
+			local tip = points[k + 1] - UP * rng:NextNumber(3.5, 5.5)
+			local color = biome.decor[1].colors[rng:NextInteger(1, 3)]
+			prism(list, points[k + 1] - UP * 1.5, tip, 0.8, 0, 5, color, 0)
+		end
+	end
+	for _, side in { -1, 1 } do
+		table.insert(colliders, {
+			cframe = CFrame.new(center + Vector3.new(side * span, 4, 0)),
+			size = Vector3.new(4, 10, 4),
+		})
+	end
+end
+
 local function jitter(row, column, salt)
 	return math.noise(row * 0.7373 + salt, column * 0.5917 + 0.31, salt * 0.173)
 end
@@ -364,20 +498,20 @@ function MapGenerator.generate(seed, index)
 		normal = normal.Unit
 		local center = (a + b + c) / 3
 		local first, second, t = weights(seed, center.Z)
-		local biome = if rng:NextNumber() < t then second else first
 		local shade = rng:NextInteger(1, 2)
-		local color
-		if center.Y < 2.2 then
-			color = biome.shore[shade]
-		elseif onPath then
-			color = biome.path[shade]
-		elseif center.Y > 40 then
-			color = biome.peak
-		elseif center.Y > 27 or normal.Y < 0.68 then
-			color = biome.rock[shade]
-		else
-			color = biome.ground[shade]
+		local function pickColor(biome)
+			if center.Y < 2.2 then
+				return biome.shore[shade]
+			elseif onPath then
+				return biome.path[shade]
+			elseif center.Y > 40 then
+				return biome.peak
+			elseif center.Y > 27 or normal.Y < 0.68 then
+				return biome.rock[shade]
+			end
+			return biome.ground[shade]
 		end
+		local color = gradient(pickColor(first), pickColor(second), t)
 		table.insert(terrain, { a, b, c, color })
 	end
 
@@ -399,44 +533,75 @@ function MapGenerator.generate(seed, index)
 	local colliders = {}
 	local taken = {}
 	local biome = Biomes[MapGenerator.biomeName(seed, startZ + length / 2)]
+	local present = { biome }
+	for _, z in { startZ, startZ + length } do
+		local first, second = weights(seed, z)
+		for _, other in { first, second } do
+			if not table.find(present, other) then
+				table.insert(present, other)
+			end
+		end
+	end
 
-	for _, entry in biome.decor do
-		local placed = 0
-		local spacing = if entry.kind == "Flower" or entry.kind == "Mushroom" then 2.5 else 6.5
-		for _ = 1, entry.count * 12 do
-			if placed >= entry.count then
-				break
-			end
-			local x = rng:NextNumber(-Config.ShoreStart, Config.ShoreStart)
-			local z = startZ + rng:NextNumber(4, length - 4)
-			local center, width = MapGenerator.trailAt(seed, z)
-			if math.abs(x - center.X) < width + 6 or (index == 0 and z < 45 and math.abs(x - center.X) < 25) then
-				continue
-			end
-			local y = heightAt(x, z)
-			if y < 0.6 or y > 42 then
-				continue
-			end
-			local free = true
-			for _, p in taken do
-				if (p.X - x) ^ 2 + (p.Z - z) ^ 2 < spacing * spacing then
-					free = false
+	local function share(source, z)
+		local first, second, t = weights(seed, z)
+		local amount = 0
+		if first == source then
+			amount += 1 - t
+		end
+		if second == source then
+			amount += t
+		end
+		return amount
+	end
+
+	for _, source in present do
+		for _, entry in source.decor do
+			local spacing = if entry.kind == "Flower" or entry.kind == "Mushroom" then 2.5 else 6.5
+			for _ = 1, entry.count do
+				for _ = 1, 12 do
+					local x = rng:NextNumber(-Config.ShoreStart, Config.ShoreStart)
+					local z = startZ + rng:NextNumber(4, length - 4)
+					local center, width = MapGenerator.trailAt(seed, z)
+					if math.abs(x - center.X) < width + 6 or (index == 0 and z < 45 and math.abs(x - center.X) < 25) then
+						continue
+					end
+					local y = heightAt(x, z)
+					if y < 0.6 or y > 42 then
+						continue
+					end
+					local free = true
+					for _, p in taken do
+						if (p.X - x) ^ 2 + (p.Z - z) ^ 2 < spacing * spacing then
+							free = false
+							break
+						end
+					end
+					if not free then
+						continue
+					end
+					if rng:NextNumber() < share(source, z) then
+						table.insert(taken, Vector3.new(x, y, z))
+						local base = Vector3.new(x, y - 0.7, z)
+						local width2, height = builders[entry.kind](decor, rng, base, entry.colors)
+						if width2 then
+							table.insert(colliders, {
+								cframe = CFrame.new(base + UP * height / 2),
+								size = Vector3.new(width2, height, width2),
+							})
+						end
+					end
 					break
 				end
 			end
-			if not free then
-				continue
-			end
-			table.insert(taken, Vector3.new(x, y, z))
-			local base = Vector3.new(x, y - 0.7, z)
-			local width2, height = builders[entry.kind](decor, rng, base, entry.colors)
-			if width2 then
-				table.insert(colliders, {
-					cframe = CFrame.new(base + UP * height / 2),
-					size = Vector3.new(width2, height, width2),
-				})
-			end
-			placed += 1
+		end
+	end
+
+	for _, offset in { 0.25, 0.75 } do
+		local z = startZ + length * offset
+		local caves = Biomes.CrystalCaves
+		if rng:NextNumber() < share(caves, z) then
+			arch(decor, colliders, rng, seed, z, caves)
 		end
 	end
 
