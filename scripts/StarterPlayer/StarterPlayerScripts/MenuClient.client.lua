@@ -177,11 +177,135 @@ function builders.Shop(body)
 	end
 end
 
+local Config = require(ReplicatedStorage.Map:WaitForChild("MapConfig"))
+local Biomes = require(ReplicatedStorage.Map:WaitForChild("Biomes"))
+local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
+local choose = nil
+
+local function greyed(canvas)
+	local result = PolyArt.canvas(canvas.width, canvas.height)
+	local pixels = result.pixels
+	buffer.copy(pixels, 0, canvas.pixels)
+	for offset = 0, buffer.len(pixels) - 4, 4 do
+		local light = buffer.readu8(pixels, offset) * 0.3
+			+ buffer.readu8(pixels, offset + 1) * 0.59
+			+ buffer.readu8(pixels, offset + 2) * 0.11
+		local value = math.floor(70 + light * 0.4)
+		buffer.writeu8(pixels, offset, value)
+		buffer.writeu8(pixels, offset + 1, value)
+		buffer.writeu8(pixels, offset + 2, value)
+	end
+	return result
+end
+
+function builders.Teleport(body)
+	local list = make("ScrollingFrame", body, {
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 6,
+	})
+	make("UIGridLayout", list, {
+		CellSize = UDim2.fromOffset(96, 98),
+		CellPadding = UDim2.fromOffset(5, 5),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	})
+	make("UIPadding", list, { PaddingTop = UDim.new(0, 4), PaddingRight = UDim.new(0, 6) })
+
+	local cellImage = panelImage(96, 98, BASE, 14, 67)
+	local grey = rgb(122, 122, 128)
+	local arts = {}
+	local cells = {}
+
+	local function paint(cell)
+		local style = BiomePalette[cell.biome]
+		local color = if cell.unlocked then style[2] else grey
+		if cell.button.BackgroundTransparency < 1 then
+			cell.button.BackgroundColor3 = color
+		else
+			local boost = 255 / 225
+			cell.button.ImageColor3 = Color3.new(math.min(color.R * boost, 1), math.min(color.G * boost, 1), math.min(color.B * boost, 1))
+		end
+		cell.label.TextColor3 = if cell.unlocked then WHITE else rgb(170, 170, 176)
+		local art = arts[cell.biome]
+		if art and cell.image then
+			PolyArt.write(cell.image, if cell.unlocked then art.color else art.grey)
+		end
+	end
+
+	local function create(index)
+		local biome = Biomes.Order[(index - 1) % #Biomes.Order + 1]
+		local button = art("ImageButton", list, cellImage, grey, {
+			Name = biome,
+			LayoutOrder = index,
+			AutoButtonColor = false,
+		})
+		button:SetAttribute("Silent", true)
+		local image = PolyArt.image(PolyArt.canvas(56, 56))
+		if image then
+			art("ImageLabel", button, image, WHITE, {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.4),
+				Size = UDim2.fromOffset(56, 56),
+			})
+		end
+		local label = text(button, BiomePalette[biome][1], UDim2.new(1, -6, 0, 24), UDim2.new(0.5, 0, 1, -16), 13)
+		label.TextScaled = true
+		make("UITextSizeConstraint", label, { MaxTextSize = 14 })
+		local cell = { button = button, image = image, label = label, biome = biome, unlocked = false }
+		cells[index] = cell
+		button.Activated:Connect(function()
+			if cell.unlocked and choose then
+				choose(index - 1)
+			else
+				Sfx.play("Close")
+			end
+		end)
+		paint(cell)
+	end
+
+	local function refresh()
+		local reached = (player:GetAttribute("Furthest") or 0) // SEGMENT + 1
+		for index = #cells + 1, math.max(#Biomes.Order, reached) do
+			create(index)
+		end
+		for index, cell in cells do
+			local unlocked = index <= reached
+			if cell.unlocked ~= unlocked then
+				cell.unlocked = unlocked
+				paint(cell)
+			end
+		end
+	end
+
+	player:GetAttributeChangedSignal("Furthest"):Connect(refresh)
+	refresh()
+
+	task.spawn(function()
+		for _, biome in Biomes.Order do
+			local color = PolyArt.icon(biome, 56)
+			arts[biome] = { color = color, grey = greyed(color) }
+			for _, cell in cells do
+				if cell.biome == biome then
+					paint(cell)
+				end
+			end
+			task.wait()
+		end
+	end)
+end
+
 local menus = {
 	{ name = "Inventory", key = Enum.KeyCode.B, hint = "B", color = rgb(236, 140, 62) },
 	{ name = "Trade", key = Enum.KeyCode.T, hint = "T", color = rgb(84, 170, 240) },
 	{ name = "Shop", key = Enum.KeyCode.G, hint = "G", color = rgb(96, 196, 92) },
+	{ name = "Teleport", key = Enum.KeyCode.Y, hint = "Y", color = rgb(150, 110, 230), right = true },
 }
+local sideButtons = {}
 
 local windows = {}
 local scales = {}
@@ -197,7 +321,7 @@ local HOME = UDim2.fromScale(0.5, 0.52)
 local BELOW = UDim2.fromScale(0.5, 1.6)
 local LEFT = UDim2.fromScale(-0.6, 0.52)
 local RIGHT = UDim2.fromScale(1.6, 0.52)
-local ORDER = { Inventory = 1, Trade = 2, Shop = 3 }
+local ORDER = { Inventory = 1, Trade = 2, Shop = 3, Teleport = 4 }
 
 local function slide(window, goal, direction, hide)
 	local tween = TweenService:Create(window, TweenInfo.new(0.45, Enum.EasingStyle.Back, direction), { Position = goal })
@@ -269,6 +393,9 @@ for order, menu in menus do
 		})
 	end
 	text(button, menu.name, UDim2.fromOffset(96, 24), UDim2.new(0.5, 0, 1, -8), 19)
+	if menu.right then
+		table.insert(sideButtons, button)
+	end
 	if UserInputService.KeyboardEnabled then
 		text(button, menu.hint, UDim2.fromOffset(20, 20), UDim2.fromOffset(16, 14), 14, CREAM)
 	end
@@ -346,6 +473,11 @@ local counter = make("Frame", gui, {
 	Size = UDim2.fromOffset(180, 56),
 })
 local counterScale = make("UIScale", counter, {})
+for _, button in sideButtons do
+	button.AnchorPoint = Vector2.new(1, 0)
+	button.Position = UDim2.new(1, 0, 1, 114)
+	button.Parent = counter
+end
 local panel = theme("button", art("ImageLabel", counter, panelImage(180, 56, BASE, 16, 53), BASE, {
 	Name = "Panel",
 	AnchorPoint = Vector2.new(0.5, 0.5),
@@ -361,6 +493,17 @@ art("ImageLabel", panel, coinImage, rgb(255, 206, 62), {
 	Size = UDim2.fromOffset(44, 44),
 })
 text(panel, "0", UDim2.fromOffset(116, 30), UDim2.new(0, 114, 0.5, 0), 26).Name = "Amount"
+
+choose = function(segment)
+	if opened ~= "Teleport" then
+		return
+	end
+	show("Teleport")
+	local remote = ReplicatedStorage:FindFirstChild("BiomeTeleport")
+	if remote then
+		remote:FireServer(segment)
+	end
+end
 
 gui:GetAttributeChangedSignal("Close"):Connect(function()
 	if opened then

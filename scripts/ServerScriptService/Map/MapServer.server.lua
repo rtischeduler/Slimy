@@ -6,6 +6,8 @@ local Variants = require(game:GetService("ReplicatedStorage"):WaitForChild("Slim
 local Config = require(Map:WaitForChild("MapConfig"))
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local ProgressStore = require(script.Parent:WaitForChild("ProgressStore"))
+local Gates = require(script.Parent:WaitForChild("Gates"))
+local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
 
 local seed = if Config.Seed ~= 0 then Config.Seed else Random.new():NextInteger(1, 1000000)
 local THICKNESS = 1
@@ -213,7 +215,10 @@ local function sendToSaved(player, character)
 	if player.Character ~= character or not root.Parent then
 		return
 	end
-	local target = MapGenerator.spawnCFrame(seed, ProgressStore.furthest(player))
+	local length = Config.ChunkLength * Config.ChunksPerBiome
+	local saved = ProgressStore.furthest(player)
+	saved = math.min(saved, saved // length * length + length - 100)
+	local target = MapGenerator.spawnCFrame(seed, saved)
 	local centre = math.floor(target.Position.Z / Config.ChunkLength)
 	held[player] = centre
 	for index = math.max(centre - 1, 0), centre + Config.ChunksAhead do
@@ -236,6 +241,58 @@ local function sendToSaved(player, character)
 	end
 end
 
+local teleport = Instance.new("RemoteEvent")
+teleport.Name = "BiomeTeleport"
+teleport.Parent = ReplicatedStorage
+
+local teleporting = {}
+
+teleport.OnServerEvent:Connect(function(player, segment)
+	if type(segment) ~= "number" or segment % 1 ~= 0 or segment < 0 or teleporting[player] then
+		return
+	end
+	local length = Config.ChunkLength * Config.ChunksPerBiome
+	local furthest = ProgressStore.furthest(player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not furthest or segment > furthest // length or not root or not humanoid or humanoid.Health <= 0 or placed[player] ~= character then
+		return
+	end
+
+	teleporting[player] = true
+	placed[player] = nil
+	local from = math.max(math.floor(root.Position.Z / length), 0)
+	local target = MapGenerator.spawnCFrame(seed, segment * length + 30)
+	local centre = math.floor(target.Position.Z / Config.ChunkLength)
+	held[player] = centre
+	root.Anchored = true
+	for index = math.max(centre - 1, 0), centre + Config.ChunksAhead do
+		buildChunk(index)
+	end
+	pcall(function()
+		player:RequestStreamAroundAsync(target.Position, 5)
+	end)
+
+	if player.Character == character and root.Parent and humanoid.Health > 0 then
+		player:SetAttribute("TeleportedAt", workspace:GetServerTimeNow())
+		Gates.reset(player, from)
+		character:PivotTo(target + Vector3.new(0, 4, 0))
+		root.Anchored = false
+		root.AssemblyLinearVelocity = Vector3.zero
+		humanoid.Health = humanoid.MaxHealth
+		PetCombat.reset(player)
+		placed[player] = character
+		task.wait(2)
+	elseif root.Parent then
+		root.Anchored = false
+	end
+	if player.Character == character then
+		held[player] = nil
+	end
+	teleporting[player] = nil
+end)
+
 local function onPlayer(player)
 	player.RespawnLocation = spawnLocation
 	task.spawn(ProgressStore.load, player)
@@ -251,6 +308,7 @@ Players.PlayerAdded:Connect(onPlayer)
 Players.PlayerRemoving:Connect(function(player)
 	held[player] = nil
 	placed[player] = nil
+	teleporting[player] = nil
 end)
 for _, player in Players:GetPlayers() do
 	onPlayer(player)

@@ -280,6 +280,12 @@ function PetCombat.foes(now)
 	return list
 end
 
+function PetCombat.reset(player)
+	discard(player)
+	states[player] = nil
+	away[player] = nil
+end
+
 function PetCombat.step(targets, now, world)
 	local present = {}
 	for _, entry in targets do

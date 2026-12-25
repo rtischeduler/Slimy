@@ -55,8 +55,9 @@ end
 
 local title = line(0.06, 0.22)
 title.Text = "GATE LOCKED"
-local killLine = line(0.38, 0.17)
-local weaponLine = line(0.6, 0.17)
+local bossLine = line(0.32, 0.15)
+local killLine = line(0.49, 0.15)
+local weaponLine = line(0.66, 0.15)
 local holding = line(0.82, 0.11)
 
 local GREEN, RED = Color3.fromRGB(120, 255, 140), Color3.fromRGB(255, 120, 110)
@@ -73,12 +74,19 @@ while true do
 		wall.Parent = workspace
 		board.Parent = workspace
 
+		local name = MapGenerator.biomeName(seed, z - 3):gsub("(%l)(%u)", "%1 %2")
+		local beaten = player:GetAttribute("GateBoss")
+		bossLine.Text = if beaten then `{name} King defeated` else `Defeat the {name} King`
+		bossLine.TextColor3 = if beaten then GREEN else RED
+		killLine.Visible = need.kills > 0
+		weaponLine.Visible = need.tier > 0
+
 		local kills = math.min(player:GetAttribute("GateKills") or 0, need.kills)
 		local weapon = WeaponConfig.get(player:GetAttribute("Weapon"))
 		local tier = weapon and table.find(WeaponConfig.Materials, weapon.material) or 0
 		killLine.Text = `Slimes defeated: {kills} / {need.kills}`
 		killLine.TextColor3 = if kills >= need.kills then GREEN else RED
-		weaponLine.Text = `Equip a {WeaponConfig.Materials[need.tier].name} weapon or better`
+		weaponLine.Text = if need.tier > 0 then `Equip a {WeaponConfig.Materials[need.tier].name} weapon or better` else ""
 		weaponLine.TextColor3 = if tier >= need.tier then GREEN else RED
 		holding.Text = `Holding: {if weapon then weapon.name else "nothing"}`
 	else

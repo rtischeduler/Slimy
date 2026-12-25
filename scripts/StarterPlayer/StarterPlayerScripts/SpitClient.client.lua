@@ -94,8 +94,8 @@ local function splatScreen(color)
 	end
 end
 
-ReplicatedStorage:WaitForChild("SlimeSpit").OnClientEvent:Connect(function(id, from, to, duration, start, color)
-	flying[id] = { part = ball(color, 1.5, from), from = from, to = to, duration = duration, start = start }
+ReplicatedStorage:WaitForChild("SlimeSpit").OnClientEvent:Connect(function(id, from, to, duration, start, color, size)
+	flying[id] = { part = ball(color, size or 1.5, from), from = from, to = to, duration = duration, start = start }
 end)
 
 ReplicatedStorage:WaitForChild("SlimeSplat").OnClientEvent:Connect(function(id, position, victim, color, lasts)

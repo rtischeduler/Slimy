@@ -4,6 +4,7 @@ local Variants = {
 	Normal = { scale = 1, health = 1, damage = 1, step = 7, hop = 0.55, rest = 1, split = 0 },
 	Big = { scale = 1.6, health = 2.2, damage = 1.6, step = 6.5, hop = 0.65, rest = 1.2, split = 2 },
 	Giant = { scale = 2.4, health = 4.5, damage = 2.4, step = 6, hop = 0.8, rest = 1.5, split = 4 },
+	Boss = { scale = 1, health = 1, damage = 1, step = 8, hop = 0.7, rest = 0.7, split = 0 },
 }
 
 -- hue shift, saturation and brightness multipliers
@@ -59,7 +60,7 @@ end
 -- what the gate at the end of a biome asks for; the first biome has none
 function Variants.gate(segment)
 	if segment < 1 then
-		return nil
+		return { kills = 0, tier = 0 }
 	end
 	return { kills = math.min(6 + 2 * segment, 24), tier = math.min(1 + math.ceil(segment / 2), 8) }
 end
@@ -74,6 +75,39 @@ function Variants.reach(tier)
 		segment += 1
 	end
 	return segment
+end
+
+function Variants.perChunk(segment)
+	return math.min(5 + segment, 11)
+end
+
+function Variants.respawnTime(segment)
+	return math.max(20 - 2 * segment, 8)
+end
+
+function Variants.crowd(segment)
+	return math.min(2 + math.ceil(segment / 2), 6)
+end
+
+function Variants.chasers(segment)
+	return math.min(3 + math.floor(segment / 2), 7)
+end
+
+function Variants.boss(segment)
+	local level = math.min(segment, 14)
+	return {
+		health = math.floor(600 * (1 + 0.6 * level + 0.04 * level * level)),
+		scale = 2.6 + 0.2 * math.min(level, 6),
+		damage = math.min(6 + level, 18),
+		spit = math.min(6 + level, 16),
+		volley = if level >= 8 then 5 elseif level >= 2 then 3 else 1,
+		spitRest = math.max(4 - 0.25 * level, 1.6),
+		pounceRest = math.max(7 - 0.4 * level, 3.5),
+		windup = math.max(1.2 - 0.07 * level, 0.65),
+		leads = level >= 3,
+		goo = level >= 2,
+		coins = 20 + 15 * level,
+	}
 end
 
 function Variants.shade(color, index)

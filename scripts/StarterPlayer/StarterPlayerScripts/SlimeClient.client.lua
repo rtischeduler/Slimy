@@ -69,33 +69,65 @@ local function bodyColor(kind, shade, style)
 	return color
 end
 
-local function templateFor(biome, index, shade, style)
-	local kind = SlimeKinds[biome] and SlimeKinds[biome][index]
-	if not kind then
-		return nil
+local function addCrown(list)
+	local gold = rgb(255, 204, 48)
+	MapGenerator.prism(list, Vector3.new(0, 3.05, 0), Vector3.new(0, 3.75, 0), 1.45, 1.55, 8, gold, 0)
+	for k = 0, 7 do
+		local angle = k / 8 * math.pi * 2
+		local base = Vector3.new(math.cos(angle) * 1.35, 3.65, math.sin(angle) * 1.35)
+		MapGenerator.prism(list, base, base + UP * 1.2, 0.42, 0, 4, gold, 0)
 	end
-	local key = biome .. index .. ":" .. shade .. ":" .. (style or 0)
-	if not templates[key] then
-		local color = bodyColor(kind, shade, style)
-		local ok, result = pcall(function()
-			local rng = Random.new(index * 131)
-			local triangles = {}
-			addBody(triangles, rng, color)
-			addFace(triangles, rng)
+end
+
+local building = {}
+local failed = {}
+
+local function keyFor(biome, index, shade, style)
+	return biome .. index .. ":" .. shade .. ":" .. (style or 0)
+end
+
+local function build(biome, index, shade, style)
+	local key = keyFor(biome, index, shade, style)
+	local kind = SlimeKinds[biome][index]
+	building[key] = true
+	local ok, result = pcall(function()
+		local rng = Random.new(index * 131)
+		local triangles = {}
+		addBody(triangles, rng, bodyColor(kind, shade, style))
+		addFace(triangles, rng)
+		if style == 3 then
+			addCrown(triangles)
+		else
 			accessories[kind.accessory](triangles, rng, kind.accent)
-			return (meshTemplate(triangles, true))
-		end)
-		if not ok then
-			warn("Slime mesh unavailable: " .. tostring(result))
 		end
-		templates[key] = if ok then result else blob(color)
+		return (meshTemplate(triangles, true))
+	end)
+	building[key] = nil
+	if ok then
+		templates[key] = result
+	else
+		failed[key] = os.clock() + 10
+		warn("Slime mesh unavailable: " .. tostring(result))
 	end
-	return templates[key]
+end
+
+local function templateFor(biome, index, shade, style)
+	local key = keyFor(biome, index, shade, style)
+	if not templates[key] and not building[key] and os.clock() >= (failed[key] or 0) then
+		task.spawn(build, biome, index, shade, style)
+	end
+	if templates[key] or building[key] then
+		return templates[key]
+	end
+	if key ~= keyFor(biome, index, 1) then
+		return templateFor(biome, index, 1)
+	end
+	return nil
 end
 
 for biome, kinds in SlimeKinds do
 	for index in kinds do
-		templateFor(biome, index, 1)
+		build(biome, index, 1)
 	end
 end
 
@@ -117,14 +149,14 @@ local shardOk, shardResult = pcall(function()
 end)
 shardTemplate = if shardOk then shardResult else blob(WHITE)
 
-local function petPart(kind, face, ghost)
+local function petPart(kind, face, ghost, fallback)
 	local ok, result = pcall(function()
 		return (SlimeModel.pet(kind, face, ghost))
 	end)
 	if ok then
 		return result
 	end
-	return blob(if ghost then rgb(170, 170, 176) else kind.color)
+	return fallback:Clone()
 end
 
 local random = Random.new()
@@ -226,6 +258,8 @@ local function updateParticles(dt, cameraPosition)
 	end
 end
 
+local visuals = {}
+
 local BAR_WIDTH, BAR_HEIGHT = 3.4, 0.5
 local BORDER = 0.08
 
@@ -274,8 +308,6 @@ local function healthBar(part)
 	return gui, fill
 end
 
-local visuals = {}
-
 local GHOST = 0.4
 
 local function styleBar(gui, ghost)
@@ -294,7 +326,12 @@ end
 
 local function setGhost(visual, ghost)
 	local faded = ghost or visual.other
-	local part = petPart(visual.kind, visual.face, faded)
+	visual.ghost = ghost
+	local part = petPart(visual.kind, visual.face, faded, visual.template)
+	if visual.removed then
+		part:Destroy()
+		return
+	end
 	part.Transparency = if faded then GHOST else 0
 	part.CFrame = visual.part.CFrame
 	part.Size = Vector3.zero
@@ -302,7 +339,6 @@ local function setGhost(visual, ghost)
 	visual.part:Destroy()
 	part.Parent = folder
 	visual.part = part
-	visual.ghost = ghost
 	visual.born = os.clock()
 	visual.died = nil
 	styleBar(visual.gui, ghost)
@@ -368,6 +404,143 @@ local function weaponHit(slime)
 	end
 end
 
+local function critPopup(slime)
+	local visual = visuals[slime]
+	if not visual or not visual.part.Parent or slime:GetAttribute("CritBy") ~= player.UserId then
+		return
+	end
+	local position = visual.part.Position
+	local anchor = Instance.new("Part")
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.one * 0.2
+	anchor.Position = position + UP * (visual.part.Size.Y / 2 + 2)
+	anchor.Parent = folder
+
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromScale(7, 2.2)
+	gui.AlwaysOnTop = true
+	gui.LightInfluence = 0
+	gui.Parent = anchor
+
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Position = UDim2.fromScale(0.5, 0.5)
+	label.Size = UDim2.fromScale(0, 0)
+	label.Rotation = random:NextNumber(-12, 12)
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextColor3 = rgb(255, 214, 40)
+	label.TextStrokeColor3 = DARK
+	label.TextStrokeTransparency = 0
+	label.Text = `CRIT {slime:GetAttribute("CritDamage")}!`
+	label.Parent = gui
+
+	TweenService:Create(label, TweenInfo.new(0.2, Enum.EasingStyle.Back), { Size = UDim2.fromScale(1, 1) }):Play()
+	TweenService:Create(anchor, TweenInfo.new(0.8, Enum.EasingStyle.Quad), { Position = anchor.Position + UP * 3 }):Play()
+	TweenService:Create(label, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 0.5), {
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+	}):Play()
+	Debris:AddItem(anchor, 0.9)
+	splash(position, rgb(255, 224, 80), 2.7 * visual.scale * 0.6, 14, 1.4)
+end
+
+local function disc(color, transparency)
+	local part = Instance.new("Part")
+	part.Shape = Enum.PartType.Cylinder
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.Neon
+	part.Color = color
+	part.Transparency = transparency
+	return part
+end
+
+local function warning(slime)
+	local visual = visuals[slime]
+	local spot, land = slime:GetAttribute("PounceSpot"), slime:GetAttribute("PounceLand")
+	if not visual or not spot or not land then
+		return
+	end
+	local duration = land - workspace:GetServerTimeNow()
+	if duration <= 0 then
+		return
+	end
+	local wide = (2.7 * visual.scale + 3) * 2
+	local flatten = CFrame.Angles(0, 0, math.pi / 2)
+	local outer = disc(rgb(255, 50, 50), 0.65)
+	outer.Size = Vector3.new(0.15, wide, wide)
+	outer.CFrame = CFrame.new(spot + UP * 0.35) * flatten
+	outer.Parent = folder
+	local inner = disc(rgb(255, 210, 60), 0.35)
+	inner.Size = Vector3.new(0.2, 0.5, 0.5)
+	inner.CFrame = CFrame.new(spot + UP * 0.45) * flatten
+	inner.Parent = folder
+	TweenService:Create(inner, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = Vector3.new(0.2, wide, wide) }):Play()
+	Debris:AddItem(outer, duration)
+	Debris:AddItem(inner, duration)
+end
+
+local function dizzy(slime)
+	local visual = visuals[slime]
+	local finish = slime:GetAttribute("StunUntil")
+	if not visual or not finish then
+		return
+	end
+	local stars = {}
+	for index = 1, 5 do
+		local star = shardTemplate:Clone()
+		star.Color = rgb(255, 228, 60)
+		star.Size = Vector3.one * 1.4
+		star.Parent = folder
+		stars[index] = star
+	end
+	local anchor = disc(WHITE, 1)
+	anchor.Size = Vector3.one * 0.2
+	anchor.Parent = folder
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromScale(12, 1.8)
+	gui.AlwaysOnTop = true
+	gui.LightInfluence = 0
+	gui.Parent = anchor
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextColor3 = rgb(120, 240, 255)
+	label.TextStrokeTransparency = 0
+	label.Text = "DIZZY! 2x DAMAGE"
+	label.Parent = gui
+	local connection
+	connection = RunService.RenderStepped:Connect(function()
+		local now = workspace:GetServerTimeNow()
+		if now >= finish or visuals[slime] ~= visual or slime:GetAttribute("Dead") then
+			connection:Disconnect()
+			anchor:Destroy()
+			for _, star in stars do
+				star:Destroy()
+			end
+			return
+		end
+		local top = visual.part.Position + UP * (visual.part.Size.Y / 2 + 1)
+		local reach = visual.part.Size.X * 0.35
+		anchor.Position = top + UP * 4
+		for index, star in stars do
+			local angle = now * 5 + index / #stars * math.pi * 2
+			star.CFrame = CFrame.new(top + Vector3.new(math.cos(angle) * reach, math.sin(angle * 2) * 0.3, math.sin(angle) * reach)) * CFrame.Angles(angle, angle, 0)
+		end
+	end)
+end
+
 local function add(slime)
 	local pet = slime:GetAttribute("Owner") ~= nil
 	if not pet and slime:GetAttribute("Dead") then
@@ -376,24 +549,53 @@ local function add(slime)
 	local biome = slime:GetAttribute("Biome")
 	local index = slime:GetAttribute("Kind")
 	local shade = slime:GetAttribute("Shade") or 1
-	local style = if slime:GetAttribute("Leads") then 2 elseif slime:GetAttribute("Spitter") then 1 else 0
-	local template = templateFor(biome, index, shade, style)
-	if not template then
+	local boss = slime:GetAttribute("Boss")
+	local style = if boss then 3 elseif slime:GetAttribute("Leads") then 2 elseif slime:GetAttribute("Spitter") then 1 else 0
+	local kind = SlimeKinds[biome] and SlimeKinds[biome][index]
+	if not kind then
 		return
 	end
-	local kind = SlimeKinds[biome][index]
+	local template = templateFor(biome, index, shade, style)
+	if not template then
+		local source = slime.Parent
+		task.delay(0.2, function()
+			if source and slime.Parent == source and not visuals[slime] then
+				add(slime)
+			end
+		end)
+		return
+	end
 	if pet then
 		kind = PetConfig.look(kind, slime:GetAttribute("Variant"))
 	end
 	local face = slime:GetAttribute("Face")
 	local other = pet and slime:GetAttribute("Owner") ~= player.UserId
-	local part = if pet then petPart(kind, face, other) else template:Clone()
+	local part = if pet then petPart(kind, face, other, template) else template:Clone()
+	if not slime.Parent or visuals[slime] then
+		part:Destroy()
+		return
+	end
 	if other then
 		part.Transparency = 0.4
 	end
 	local size = part.Size
 	local scale = slime:GetAttribute("Scale")
 	local gui, fill = healthBar(part)
+	if boss then
+		gui.Size = UDim2.fromScale(12, 1.3)
+		gui.MaxDistance = 220
+		gui.ClipsDescendants = false
+		local title = Instance.new("TextLabel")
+		title.BackgroundTransparency = 1
+		title.Position = UDim2.fromScale(0, -1.5)
+		title.Size = UDim2.fromScale(1, 1.4)
+		title.Font = Enum.Font.FredokaOne
+		title.TextScaled = true
+		title.TextColor3 = rgb(255, 214, 60)
+		title.TextStrokeTransparency = 0
+		title.Text = biome:gsub("(%l)(%u)", "%1 %2") .. " King"
+		title.Parent = gui
+	end
 	local to = slime:GetAttribute("To")
 	part.Size = Vector3.zero
 	part.CFrame = CFrame.new(to)
@@ -416,6 +618,7 @@ local function add(slime)
 		other = other,
 		kind = kind,
 		face = face,
+		template = template,
 		ghost = false,
 		facing = CFrame.Angles(0, random:NextNumber(0, math.pi * 2), 0).LookVector,
 		health = slime:GetAttribute("Health"),
@@ -428,10 +631,21 @@ local function add(slime)
 		phase = random:NextNumber(0, 6),
 		died = nil,
 		gone = false,
+		ripple = 0,
+		leapt = false,
 	}
 	if pet then
 		styleBar(gui, false)
 	else
+		slime:GetAttributeChangedSignal("PounceLand"):Connect(function()
+			task.defer(warning, slime)
+		end)
+		slime:GetAttributeChangedSignal("StunUntil"):Connect(function()
+			dizzy(slime)
+		end)
+		slime:GetAttributeChangedSignal("CritAt"):Connect(function()
+			critPopup(slime)
+		end)
 		slime:GetAttributeChangedSignal("WeaponHit"):Connect(function()
 			if slime:GetAttribute("WeaponHitBy") ~= player.UserId then
 				weaponHit(slime)
@@ -445,6 +659,7 @@ local slimeFolder = workspace:WaitForChild("Slimes")
 local function removeVisual(slime)
 	local visual = visuals[slime]
 	if visual then
+		visual.removed = true
 		visual.stopFollowing()
 		visual.part:Destroy()
 		visuals[slime] = nil
@@ -582,6 +797,25 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 	end
 	visual.gui.Enabled = true
 
+	local emergeAt = slime:GetAttribute("EmergeAt")
+	if emergeAt and now < slime:GetAttribute("EmergeUntil") then
+		local spot = slime:GetAttribute("EmergeSpot")
+		local tint = slime:GetAttribute("EmergeColor")
+		if now < emergeAt then
+			visual.gui.Enabled = false
+			if close and clock > visual.ripple then
+				visual.ripple = clock + 0.15
+				splash(spot, tint, 2.5, 5, 0.5)
+			end
+		elseif not visual.leapt then
+			visual.leapt = true
+			if close then
+				splash(spot, tint, 3, 18, 1.5)
+				Sfx.play("Hit", spot)
+			end
+		end
+	end
+
 	if airborne ~= visual.airborne then
 		visual.airborne = airborne
 		if not airborne then
@@ -668,7 +902,8 @@ local function targetsInReach(root, stats)
 	local now = workspace:GetServerTimeNow()
 	for slime, visual in visuals do
 		local slideStart = slime:GetAttribute("SlideStart")
-		if visual.pet or visual.died or slime:GetAttribute("Dead") or (slideStart and now < slideStart + Events.SlideTime) then
+		local emerging = now < (slime:GetAttribute("EmergeUntil") or 0)
+		if visual.pet or visual.died or slime:GetAttribute("Dead") or emerging or (slideStart and now < slideStart + Events.SlideTime) then
 			continue
 		end
 		local offset = SlimeMotion.sample(slime, now) - root.Position
@@ -708,6 +943,9 @@ local function predictHit(hit, stats, source, lifetime)
 	local position = SlimeMotion.sample(slime, workspace:GetServerTimeNow())
 	local away = Vector3.new(position.X - source.X, 0, position.Z - source.Z)
 	if away.Magnitude < 0.1 then
+		return
+	end
+	if slime:GetAttribute("Boss") or workspace:GetServerTimeNow() < (slime:GetAttribute("PounceLand") or 0) then
 		return
 	end
 	local goal = position + away.Unit * stats.knock

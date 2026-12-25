@@ -5,7 +5,7 @@ local SlimeMotion = {}
 local starts = {} -- server: where each hop began
 local hops = {} -- client: the hop being drawn
 
-local SNAP = 40 -- farther than this is a teleport, not a hop
+local SNAP = 90 -- farther than this is a teleport, not a hop
 
 local function forget(slime)
 	starts[slime] = nil

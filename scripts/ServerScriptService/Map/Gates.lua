@@ -11,6 +11,7 @@ local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
 local Gates = {}
 local open = {} -- the farthest segment each player may be in
 local kills = {}
+local bosses = {}
 
 local function segmentOf(z)
 	return math.max(math.floor(z / SEGMENT), 0)
@@ -31,6 +32,25 @@ function Gates.kill(player, z)
 	list[segment] = (list[segment] or 0) + 1
 end
 
+function Gates.boss(player, segment)
+	local list = bosses[player] or {}
+	bosses[player] = list
+	list[segment] = true
+end
+
+function Gates.wantsBoss(player, segment)
+	return open[player] == segment and not (bosses[player] and bosses[player][segment])
+end
+
+function Gates.reset(player, segment)
+	if kills[player] then
+		kills[player][segment] = nil
+	end
+	if open[player] == segment then
+		player:SetAttribute("GateKills", 0)
+	end
+end
+
 function Gates.step(targets)
 	for _, entry in targets do
 		local player, root = entry.player, entry.root
@@ -41,12 +61,15 @@ function Gates.step(targets)
 		local segment = open[player] or segmentOf(furthest)
 		local need = Variants.gate(segment)
 		local count = kills[player] and kills[player][segment] or 0
-		if not need or (count >= need.kills and tierOf(player) >= need.tier) then
+		local beaten = bosses[player] and bosses[player][segment] or false
+		if beaten and count >= need.kills and tierOf(player) >= need.tier then
 			segment += 1
 			need = Variants.gate(segment)
 			count = kills[player] and kills[player][segment] or 0
+			beaten = bosses[player] and bosses[player][segment] or false
 		end
 		open[player] = segment
+		player:SetAttribute("GateBoss", beaten)
 		player:SetAttribute("GateSegment", segment)
 		player:SetAttribute("GateKills", count)
 		player:SetAttribute("GateLimit", (segment + 1) * SEGMENT - 1)
@@ -62,6 +85,7 @@ end
 Players.PlayerRemoving:Connect(function(player)
 	open[player] = nil
 	kills[player] = nil
+	bosses[player] = nil
 end)
 
 return Gates
