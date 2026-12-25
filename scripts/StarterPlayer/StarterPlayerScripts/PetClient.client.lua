@@ -10,6 +10,7 @@ local PetConfig = require(Slimes:WaitForChild("PetConfig"))
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
 local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
+local PetCollection = require(ReplicatedStorage.UI:WaitForChild("PetCollection"))
 local buy = ReplicatedStorage:WaitForChild("BuyPetJar")
 local equipRemote = ReplicatedStorage:WaitForChild("EquipPet")
 
@@ -126,7 +127,7 @@ local function flyToInventory(kind, face, world)
 	local hover = button.Hover
 	hover.Scale = 1.35
 	TweenService:Create(hover, TweenInfo.new(0.4, Enum.EasingStyle.Back), { Scale = 1 }):Play()
-	local inventory = playerGui.Menus:FindFirstChild("PetSlot1", true)
+	local inventory = playerGui.Menus:FindFirstChild("CollectionPage", true)
 	local window = inventory:FindFirstAncestorOfClass("ImageButton")
 	button.Dot.Visible = not (window and window.Visible)
 end
@@ -138,7 +139,9 @@ local function reveal(pet, jarType)
 		return
 	end
 	local rarity = PetConfig.Rarities[pet.rarity]
-	local kind = SlimeKinds[pet.biome][pet.kind]
+	local base = SlimeKinds[pet.biome][pet.kind]
+	local kind = PetConfig.look(base, pet.type)
+	local title = PetConfig.title(pet.type, pet.size, pet.count)
 
 	local look = workspace.CurrentCamera.CFrame.LookVector * Vector3.new(1, 0, 1)
 	look = if look.Magnitude > 0.1 then look.Unit else root.CFrame.LookVector
@@ -173,8 +176,8 @@ local function reveal(pet, jarType)
 			local open = t - 1.8
 			if not popped then
 				popped = true
-				table.insert(labels, label(overlay, kind.name .. "  " .. pet.face, UDim2.fromScale(0.5, 0.72), UDim2.fromScale(0.8, 0.06)))
-				table.insert(labels, label(overlay, rarity.name, UDim2.fromScale(0.5, 0.79), UDim2.fromScale(0.6, 0.05), rarity.color))
+				table.insert(labels, label(overlay, base.name .. "  " .. pet.face, UDim2.fromScale(0.5, 0.72), UDim2.fromScale(0.8, 0.06)))
+				table.insert(labels, label(overlay, if title == "" then rarity.name else rarity.name .. "  " .. title, UDim2.fromScale(0.5, 0.79), UDim2.fromScale(0.6, 0.05), rarity.color))
 				for index, item in labels do
 					Motion.pop(item, (index - 1) * 0.12, 0.2)
 				end
@@ -216,68 +219,12 @@ end
 
 local function setupInventory()
 	local menus = playerGui:WaitForChild("Menus")
-	local count = menus:FindFirstChild("PetCount", true)
-	while not count do
+	local page = menus:FindFirstChild("CollectionPage", true)
+	while not page do
 		task.wait(0.2)
-		count = menus:FindFirstChild("PetCount", true)
+		page = menus:FindFirstChild("CollectionPage", true)
 	end
-	local page = 0
-	local pager = make("TextButton", count, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
-
-	local bumped = nil
-	local function refresh()
-		local value = player:GetAttribute("PetInventory") or ""
-		local list = if value == "" then {} else string.split(value, ";")
-		local pages = math.max(math.ceil(#list / 18), 1)
-		page %= pages
-		count.Text = if pages > 1 then `{#list} pets  -  page {page + 1}/{pages} >` else `{#list} pets`
-		local equipped = player:GetAttribute("Pet")
-		local marked = false
-		for index = 1, 18 do
-			local slot = menus:FindFirstChild("PetSlot" .. index, true)
-			local old = slot:FindFirstChild("Pet")
-			if old then
-				old:Destroy()
-			end
-			local entry = list[#list - page * 18 - index + 1]
-			if not entry then
-				continue
-			end
-			local data = string.split(entry, "|")
-			local kind = SlimeKinds[data[1]][tonumber(data[2])]
-			local button = make("TextButton", slot, { Name = "Pet", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
-			local view = viewport(button, { Size = UDim2.fromScale(1, 1) }, Vector3.new(0, 5, -14), Vector3.new(0, 2.2, 0))
-			local part, center = SlimeModel.pet(kind, data[3])
-			part.CFrame = CFrame.new(center)
-			part.Parent = view
-			make("UICorner", button, { CornerRadius = UDim.new(0, 10) })
-			local active = entry == equipped and not marked
-			marked = marked or active
-			make("UIStroke", button, {
-				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-				Color = if active then WHITE else PetConfig.Rarities[tonumber(data[4])].color,
-				Thickness = if active then 5 else 2,
-			})
-			if bumped == entry then
-				Motion.pop(button, 0, 0.8)
-			end
-			button.Activated:Connect(function()
-				bumped = entry
-				equipRemote:FireServer(entry)
-			end)
-		end
-	end
-
-	pager.Activated:Connect(function()
-		page += 1
-		refresh()
-		for index = 1, 18 do
-			Motion.pop(menus:FindFirstChild("PetSlot" .. index, true), index * 0.015)
-		end
-	end)
-	player:GetAttributeChangedSignal("PetInventory"):Connect(refresh)
-	player:GetAttributeChangedSignal("Pet"):Connect(refresh)
-	refresh()
+	PetCollection.build(page)
 end
 
 local Biomes = require(ReplicatedStorage.Map:WaitForChild("Biomes"))
@@ -352,58 +299,6 @@ local function buildJars(page)
 			warn("Jar preview unavailable: " .. tostring(message))
 		end
 	end
-end
-
-local function buildCollection(page)
-	local scroll = make("ScrollingFrame", page, {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ScrollBarThickness = 8,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		CanvasSize = UDim2.fromOffset(0, 0),
-	})
-	make("UIGridLayout", scroll, {
-		CellSize = UDim2.fromOffset(120, 128),
-		CellPadding = UDim2.fromOffset(6, 6),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-	})
-
-	local cards = {}
-	local order = 0
-	for _, biome in Biomes.Order do
-		for index, kind in SlimeKinds[biome] or {} do
-			order += 1
-			local card = box("Frame", scroll, UDim2.new(), UDim2.new(), rgb(108, 108, 114), { LayoutOrder = order })
-			local view = viewport(card, { Position = UDim2.fromOffset(8, 4), Size = UDim2.fromOffset(104, 94) }, Vector3.new(0, 5, -14), Vector3.new(0, 2.3, 0))
-			local title = label(card, "???", UDim2.new(0.5, 0, 1, -16), UDim2.fromOffset(112, 22))
-			local ok, part, center = pcall(SlimeModel.pet, kind, "^ ^")
-			if ok then
-				part.CFrame = CFrame.new(center)
-				part.Parent = view
-			end
-			cards[biome .. "|" .. index] = { card = card, view = view, title = title, kind = kind }
-		end
-	end
-
-	local function refresh()
-		local known = {}
-		for _, entry in string.split(player:GetAttribute("PetInventory") or "", ";") do
-			local data = string.split(entry, "|")
-			if #data == 4 then
-				known[data[1] .. "|" .. data[2]] = true
-			end
-		end
-		for key, item in cards do
-			local found = known[key]
-			item.title.Text = if found then item.kind.name else "???"
-			item.card.BackgroundColor3 = if found then item.kind.color:Lerp(rgb(30, 24, 40), 0.45) else rgb(108, 108, 114)
-			item.view.ImageColor3 = if found then WHITE else rgb(62, 62, 66)
-		end
-	end
-	player:GetAttributeChangedSignal("PetInventory"):Connect(refresh)
-	refresh()
 end
 
 local function setupShop()
@@ -503,7 +398,7 @@ local function setupShop()
 
 	pcall(jar, preview, PetConfig.Rarities[3].color, PetConfig.Jars[1].lid)
 	buildJars(pages.Jars)
-	buildCollection(pages.Collection)
+	PetCollection.build(pages.Collection)
 end
 
 task.spawn(setupShop)

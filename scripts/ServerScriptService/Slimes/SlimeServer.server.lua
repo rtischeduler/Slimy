@@ -3,6 +3,7 @@ local Gates = require(game:GetService("ServerScriptService"):WaitForChild("Map")
 local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
 local CoinService = require(game:GetService("ServerScriptService"):WaitForChild("Coins"):WaitForChild("CoinService"))
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ComboService = require(game:GetService("ServerScriptService"):WaitForChild("Coins"):WaitForChild("ComboService"))
 local BiomeEvents = require(game:GetService("ServerScriptService"):WaitForChild("Map"):WaitForChild("BiomeEvents"))
 local AbilityCombat = require(game:GetService("ServerScriptService"):WaitForChild("Abilities"):WaitForChild("AbilityCombat"))
 
@@ -71,6 +72,7 @@ local rng = Random.new()
 local blobs = {}
 local nextBlob = 0
 local goo = {}
+local petBlobs = {}
 local alive = {}
 local chunks = {}
 local lastAttack = {}
@@ -258,11 +260,13 @@ local function landslides(targets, now)
 	end
 end
 
+local PET_BIAS = 0.7 -- slimes would rather chase a pet than its owner
+
 local function think(slime, now, targets)
 	local from = slime.config:GetAttribute("To")
 	local best, distance = nil, if slime.spitter then SPIT_RANGE else SIGHT
 	for _, entry in targets do
-		local d = flat(entry.root.Position - from).Magnitude
+		local d = flat(entry.root.Position - from).Magnitude * (if entry.pet then PET_BIAS else 1)
 		if d < distance and entry.root.Position.Z > SAFE_Z - 20 then
 			best, distance = entry, d
 		end
@@ -342,7 +346,8 @@ local function reward(slime, floor, attacker)
 	task.defer(split, slime, floor)
 	Gates.kill(attacker, slime.home.Z)
 	local bonus = math.floor(slime.config:GetAttribute("MaxHealth") / 75)
-	CoinService.drop(attacker, floor, rng:NextInteger(1, 3) + bonus)
+	local coins = ComboService.kill(attacker, rng:NextInteger(1, 3) + bonus, workspace:GetServerTimeNow(), floor)
+	CoinService.drop(attacker, floor, coins)
 end
 
 local function burn(slime, amount, attacker)
@@ -397,7 +402,7 @@ local function living(player)
 end
 
 attack.OnServerEvent:Connect(function(player, id)
-	if type(id) ~= "number" then
+	if type(id) ~= "number" or player:GetAttribute("Paused") then
 		return
 	end
 	local now = os.clock()
@@ -563,11 +568,12 @@ end)
 local function spit(slime, targets, now)
 	local config = slime.config
 	local origin = SlimeMotion.sample(config, now) + Vector3.new(0, slime.radius * 0.8, 0)
-	local best, nearest = nil, SPIT_RANGE
+	local best, nearest, score = nil, SPIT_RANGE, SPIT_RANGE
 	for _, entry in targets do
 		local distance = (entry.root.Position - origin).Magnitude
-		if distance < nearest and entry.root.Position.Z > SAFE_Z and not workspace:Raycast(origin, entry.root.Position - origin, params) then
-			best, nearest = entry, distance
+		local weighted = distance * (if entry.pet then PET_BIAS else 1)
+		if distance < SPIT_RANGE and weighted < score and entry.root.Position.Z > SAFE_Z and not workspace:Raycast(origin, entry.root.Position - origin, params) then
+			best, nearest, score = entry, distance, weighted
 		end
 	end
 
@@ -603,6 +609,7 @@ local function spit(slime, targets, now)
 		duration = math.max(nearest / SPIT_SPEED, 0.15),
 		damage = SPIT_DAMAGE * Variants.damageBoost(slime.segment),
 		progress = 0,
+		segment = slime.segment,
 		color = Variants.shade(SlimeKinds[config:GetAttribute("Biome")][config:GetAttribute("Kind")].color, config:GetAttribute("Shade")),
 	}
 	blobs[blob] = true
@@ -621,14 +628,14 @@ local function flyBlobs(targets, now)
 			local point = Variants.arc(blob.from, blob.to, progress)
 			local struck = nil
 			for _, entry in targets do
-				if (entry.root.Position - point).Magnitude < SPIT_REACH then
+				if entry.segment == blob.segment and (entry.root.Position - point).Magnitude < SPIT_REACH then
 					struck = entry
 					break
 				end
 			end
 			local wall = not struck and workspace:Raycast(previous, point - previous, params)
 			if struck then
-				AbilityCombat.hurt(struck.humanoid, blob.damage)
+				struck.hurt(blob.damage)
 			end
 			if struck or wall or progress >= 1.8 then
 				blobs[blob] = nil
@@ -638,7 +645,7 @@ local function flyBlobs(targets, now)
 				if sticks then
 					table.insert(goo, { position = floor, expires = now + GOO_TIME })
 				end
-				splatRemote:FireAllClients(blob.id, at, if struck then struck.player.UserId else nil, blob.color, if sticks then GOO_TIME else nil)
+				splatRemote:FireAllClients(blob.id, at, if struck and struck.player then struck.player.UserId else nil, blob.color, if sticks then GOO_TIME else nil)
 				break
 			end
 			previous = point
@@ -685,7 +692,7 @@ local function pounce(slime, targets, now)
 				local offset = entry.root.Position - here
 				if flat(offset).Magnitude < slime.radius + 3 and math.abs(offset.Y) < 7 then
 					slime.lastTouch = now
-					AbilityCombat.hurt(entry.humanoid, slime.damage * 1.5)
+					entry.hurt(slime.damage * 1.5)
 				end
 			end
 		end
@@ -714,7 +721,12 @@ local function pounce(slime, targets, now)
 	if now < slime.nextPounce then
 		return
 	end
-	for _, entry in targets do
+	local ordered = table.clone(targets)
+	table.sort(ordered, function(a, b)
+		return flat(a.root.Position - from).Magnitude * (if a.pet then PET_BIAS else 1)
+			< flat(b.root.Position - from).Magnitude * (if b.pet then PET_BIAS else 1)
+	end)
+	for _, entry in ordered do
 		local distance = flat(entry.root.Position - from).Magnitude
 		if distance > 8 and distance < 36 and entry.root.Position.Z > SAFE_Z then
 			slime.crouch = { at = now + POUNCE_WINDUP, entry = entry }
@@ -726,18 +738,77 @@ local function pounce(slime, targets, now)
 	end
 end
 
+local function clear(from, to)
+	return not workspace:Raycast(from, to - from, params)
+end
+
+local function petSpit(from, to, duration, target, amount, player, color)
+	nextBlob += 1
+	local now = workspace:GetServerTimeNow()
+	duration = math.max(duration, 0.15)
+	petBlobs[{ id = nextBlob, from = from, to = to, lands = now + duration, target = target, damage = amount, player = player, color = color }] = true
+	spitRemote:FireAllClients(nextBlob, from, to, duration, now, color)
+end
+
+local function landPetBlobs(now)
+	for blob in petBlobs do
+		if now < blob.lands then
+			continue
+		end
+		petBlobs[blob] = nil
+		local slime = blob.target
+		-- a slime that hopped well clear has dodged it
+		if alive[slime] and flat(SlimeMotion.sample(slime.config, now) - blob.to).Magnitude < slime.radius + 4 then
+			damage(slime, blob.damage, blob.from, blob.player, 1)
+		end
+		splatRemote:FireAllClients(blob.id, blob.to, nil, blob.color, nil)
+	end
+end
+
 local nextManage = 0
-local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt, burn = burn }
+local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt, burn = burn, clear = clear, petSpit = petSpit }
 
 while true do
 	local now = workspace:GetServerTimeNow()
 	local targets = roots()
 	trackBiomes(targets, now)
+	ComboService.step(now)
 	PetCombat.step(targets, now, world)
 	AbilityCombat.step(now, world)
-	BiomeEvents.step(seed, targets, now, world)
+	local playing, busy = {}, {}
+	for _, entry in targets do
+		local segment = segmentAt(entry.root.Position.Z)
+		if entry.player:GetAttribute("Paused") then
+			busy[segment] = true
+		else
+			table.insert(playing, entry)
+		end
+	end
+	local active = {}
+	for _, entry in playing do
+		active[segmentAt(entry.root.Position.Z)] = true
+	end
+	BiomeEvents.step(seed, playing, now, world)
 	landslides(targets, now)
-	flyBlobs(targets, now)
+	local foes = PetCombat.foes(now)
+	for _, entry in playing do
+		table.insert(foes, {
+			player = entry.player,
+			segment = segmentAt(entry.root.Position.Z),
+			root = entry.root,
+			radius = 0,
+			hurt = function(amount)
+				AbilityCombat.hurt(entry.humanoid, amount)
+			end,
+		})
+	end
+	landPetBlobs(now)
+	flyBlobs(foes, now)
+	local inBiome = {}
+	for _, foe in foes do
+		inBiome[foe.segment] = inBiome[foe.segment] or {}
+		table.insert(inBiome[foe.segment], foe)
+	end
 	slow(targets, now)
 	Gates.step(targets)
 
@@ -747,22 +818,27 @@ while true do
 	end
 
 	for slime in alive do
+		-- everyone in this biome has a menu open, so it holds still
+		if busy[slime.segment] and not active[slime.segment] then
+			continue
+		end
+		local near = inBiome[slime.segment] or {}
 		if now >= slime.nextHop then
-			think(slime, now, targets)
+			think(slime, now, near)
 		end
 		if slime.spitter then
-			spit(slime, targets, now)
+			spit(slime, near, now)
 		end
 		if slime.pouncer then
-			pounce(slime, targets, now)
+			pounce(slime, near, now)
 		end
 		local position = SlimeMotion.sample(slime.config, now)
 		if now - slime.lastTouch >= CONTACT_COOLDOWN then
-			for _, entry in targets do
+			for _, entry in near do
 				local offset = entry.root.Position - position
-				if flat(offset).Magnitude < slime.radius + 1.2 and math.abs(offset.Y) < 5 then
+				if flat(offset).Magnitude < slime.radius + 1.2 + entry.radius and math.abs(offset.Y) < 5 then
 					slime.lastTouch = now
-					AbilityCombat.hurt(entry.humanoid, slime.damage)
+					entry.hurt(slime.damage * (if entry.pet then 0.6 else 1))
 				end
 			end
 		end

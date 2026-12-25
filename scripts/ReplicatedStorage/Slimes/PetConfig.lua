@@ -2,10 +2,10 @@ local rgb = Color3.fromRGB
 
 local PetConfig = {
 	Jars = {
-		{ name = "Clay Jar", price = 25, odds = { 70, 22, 6, 1.6, 0.4 }, lid = rgb(190, 122, 72) },
-		{ name = "Silver Jar", price = 75, odds = { 40, 38, 16, 5, 1 }, lid = rgb(196, 208, 224) },
-		{ name = "Royal Jar", price = 200, odds = { 10, 30, 40, 16, 4 }, lid = rgb(150, 92, 220) },
-		{ name = "Golden Jar", price = 500, odds = { 0, 10, 40, 35, 15 }, lid = rgb(255, 196, 44) },
+		{ name = "Clay Jar", luck = 1, price = 25, odds = { 70, 22, 6, 1.6, 0.4 }, lid = rgb(190, 122, 72) },
+		{ name = "Silver Jar", luck = 1.3, price = 75, odds = { 40, 38, 16, 5, 1 }, lid = rgb(196, 208, 224) },
+		{ name = "Royal Jar", luck = 1.7, price = 200, odds = { 10, 30, 40, 16, 4 }, lid = rgb(150, 92, 220) },
+		{ name = "Golden Jar", luck = 2.2, price = 500, odds = { 0, 10, 40, 35, 15 }, lid = rgb(255, 196, 44) },
 	},
 	Faces = { "> <", "^ ^", ":3" },
 	Rarities = {
@@ -16,6 +16,82 @@ local PetConfig = {
 		{ name = "Legendary", color = rgb(255, 196, 44) },
 	},
 }
+
+-- weights; a jar's luck multiplies the weight of everything after the first
+PetConfig.Types = { { name = "Normal", weight = 60 }, { name = "Bouncer", weight = 25 }, { name = "Spitter", weight = 15 } }
+PetConfig.Sizes = {
+	{ name = "Normal", weight = 85, scale = 1, health = 1, damage = 1, speed = 1 },
+	{ name = "Big", weight = 12.5, scale = 1.35, health = 1.6, damage = 1.4, speed = 0.95 },
+	{ name = "Giant", weight = 2.5, scale = 1.8, health = 2.5, damage = 2, speed = 0.9 },
+}
+-- health and damage are per slime; speed covers both moving and attacking
+PetConfig.Groups = {
+	{ name = "", weight = 85, health = 1, damage = 1, speed = 1 },
+	{ name = "Twins", weight = 11, health = 0.7, damage = 0.7, speed = 1.25 },
+	{ name = "Triplets", weight = 4, health = 0.6, damage = 0.6, speed = 1.5 },
+}
+
+local function pick(list, luck, roll)
+	local weights, total = {}, 0
+	for index, item in list do
+		weights[index] = item.weight * (if index > 1 then luck else 1)
+		total += weights[index]
+	end
+	local left = roll * total
+	for index, weight in weights do
+		left -= weight
+		if left < 0 then
+			return index
+		end
+	end
+	return #list
+end
+
+function PetConfig.variant(luck, rng)
+	return {
+		type = PetConfig.Types[pick(PetConfig.Types, luck, rng:NextNumber())].name,
+		size = PetConfig.Sizes[pick(PetConfig.Sizes, luck, rng:NextNumber())].name,
+		count = pick(PetConfig.Groups, luck, rng:NextNumber()),
+	}
+end
+
+function PetConfig.size(name)
+	for _, size in PetConfig.Sizes do
+		if size.name == name then
+			return size
+		end
+	end
+	return PetConfig.Sizes[1]
+end
+
+-- e.g. "Giant Spitter Triplets", or "" for a plain single pet
+function PetConfig.title(kind, size, count)
+	local words = {}
+	if size and size ~= "Normal" then
+		table.insert(words, size)
+	end
+	if kind and kind ~= "Normal" then
+		table.insert(words, kind)
+	end
+	local group = PetConfig.Groups[count or 1]
+	if group and group.name ~= "" then
+		table.insert(words, group.name)
+	end
+	return table.concat(words, " ")
+end
+
+-- spitters are paler, bouncers are flushed; the new name keeps model caches apart
+function PetConfig.look(kind, variant)
+	if variant ~= "Spitter" and variant ~= "Bouncer" then
+		return kind
+	end
+	local copy = table.clone(kind)
+	copy.name = kind.name .. variant
+	copy.color = if variant == "Spitter"
+		then kind.color:Lerp(rgb(255, 255, 255), 0.5)
+		else kind.color:Lerp(rgb(255, 80, 60), 0.35)
+	return copy
+end
 
 function PetConfig.rarity(odds, roll)
 	local total = 0

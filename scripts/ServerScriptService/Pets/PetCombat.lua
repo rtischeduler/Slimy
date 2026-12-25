@@ -4,13 +4,23 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Slimes = ReplicatedStorage:WaitForChild("Slimes")
 local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
+local PetConfig = require(Slimes:WaitForChild("PetConfig"))
 local PetState = require(script.Parent:WaitForChild("PetState"))
 
 local HUNT = 22
 local REACH = 9
-local RETALIATE = 10
-local TOUCH = 6
-local COOLDOWN = 0.5
+local RETALIATE = 5
+local SPIT_RANGE = 30
+local SPIT_SPEED = 60
+local LEAP = 15
+local DANGER = 2.5 -- gap at which a pet backs off
+local RETREAT = 10
+local RETREAT_COOLDOWN = 4
+local COOLDOWNS = { Normal = 0.6, Bouncer = 1.1, Spitter = 1.3 }
+local SLOTS = {
+	Vector3.new(3, -3, 4), Vector3.new(-3, -3, 4), Vector3.new(0, -3, 7),
+	Vector3.new(6, -3, 6), Vector3.new(-6, -3, 6), Vector3.new(0, -3, 10),
+}
 
 local PetCombat = {}
 
@@ -42,11 +52,10 @@ local function hop(pet, to, delay, duration, height, reverse)
 end
 
 local function discard(player)
-	local pet = pets[player]
-	if pet then
+	for _, pet in ipairs(pets[player] or {}) do
 		pet.config:Destroy()
-		pets[player] = nil
 	end
+	pets[player] = nil
 end
 
 local function sync(pet)
@@ -55,45 +64,75 @@ local function sync(pet)
 end
 
 local function create(player, root, value, segment)
-	local data = string.split(value, "|")
-	local kinds = SlimeKinds[data[1]]
-	local kind = kinds and kinds[tonumber(data[2])]
-	if not kind then
-		return nil
-	end
 	states[player] = states[player] or {}
-	local state = states[player][value]
-	if not state then
-		state = PetState.new(tonumber(data[4]) or 1, segment)
-		states[player][value] = state
-	end
+	local list, seen = {}, {}
+	for slot, entry in string.split(value, ";") do
+		local data = string.split(entry, "|")
+		local kinds = SlimeKinds[data[1]]
+		local kind = kinds and kinds[tonumber(data[2])]
+		if not kind then
+			continue
+		end
+		local variant = data[5] or "Normal"
+		local size = PetConfig.size(data[6])
+		local count = math.clamp(tonumber(data[7]) or 1, 1, #PetConfig.Groups)
+		local group = PetConfig.Groups[count]
+		seen[entry] = (seen[entry] or 0) + 1
 
-	local config = Instance.new("Configuration")
-	config.Name = "Pet"
-	local position = root.Position - Vector3.new(0, 3, 0)
-	local scale = kind.scale * 0.42
-	for key, attribute in {
-		Owner = player.UserId,
-		Biome = data[1],
-		Kind = tonumber(data[2]),
-		Face = data[3],
-		Scale = scale,
-		MaxHealth = state.max,
-		Health = state.health,
-		Dead = state.dead,
-		To = position,
-		HopTime = 0.2,
-		HopHeight = 0,
-		HopStart = 0,
-		Reverse = false,
-	} do
-		config:SetAttribute(key, attribute)
-	end
-	config.Parent = folder
+		for index = 1, count do
+			local key = entry .. "#" .. seen[entry] .. "#" .. index
+			local state = states[player][key]
+			if not state then
+				state = PetState.new(tonumber(data[4]) or 1, segment)
+				state.max = math.floor(state.max * size.health * group.health)
+				state.health = state.max
+				state.damage *= size.damage * group.damage
+				states[player][key] = state
+			end
 
-	local pet = { config = config, value = value, state = state, radius = 2.7 * scale, nextHop = 0, nextAttack = 0, touched = 0 }
-	pets[player] = pet
-	return pet
+			local config = Instance.new("Configuration")
+			config.Name = "Pet"
+			local offset = SLOTS[#list + 1]
+			local position = root.CFrame:PointToWorldSpace(offset)
+			local scale = kind.scale * 0.42 * size.scale
+			for name, attribute in {
+				Owner = player.UserId,
+				Biome = data[1],
+				Kind = tonumber(data[2]),
+				Face = data[3],
+				Variant = variant,
+				Slot = slot,
+				Scale = scale,
+				MaxHealth = state.max,
+				Health = state.health,
+				Dead = state.dead,
+				To = position,
+				HopTime = 0.2,
+				HopHeight = 0,
+				HopStart = 0,
+				Reverse = false,
+			} do
+				config:SetAttribute(name, attribute)
+			end
+			config.Parent = folder
+
+			table.insert(list, {
+				config = config,
+				state = state,
+				variant = variant,
+				speed = size.speed * group.speed,
+				slot = offset,
+				color = PetConfig.look(kind, variant).color,
+				radius = 2.7 * scale,
+				nextHop = 0,
+				nextAttack = 0,
+				nextRetreat = 0,
+			})
+		end
+	end
+	list.value = value
+	pets[player] = list
+	return list
 end
 
 local function hurt(pet, amount)
@@ -104,8 +143,40 @@ local function hurt(pet, amount)
 	sync(pet)
 end
 
-local function move(pet, root, now, world)
+-- bounce away from a slime that is too close, staying near the owner
+local function retreat(pet, root, from, now, world)
+	if now < pet.nextRetreat then
+		return false
+	end
+	local threat, closest = nil, DANGER
+	for slime in world.alive do
+		local offset = from - SlimeMotion.sample(slime.config, now)
+		local gap = flat(offset).Magnitude - slime.radius - pet.radius
+		if gap < closest and math.abs(offset.Y) < 6 then
+			threat, closest = flat(offset), gap
+		end
+	end
+	if not threat then
+		return false
+	end
+	local away = if threat.Magnitude > 0.1 then threat.Unit else -root.CFrame.LookVector
+	for _, angle in { 0, 60, -60, 110, -110 } do
+		local direction = CFrame.Angles(0, math.rad(angle), 0):VectorToWorldSpace(away)
+		local spot = from + direction * RETREAT
+		local floor = world.ground(spot.X, spot.Z)
+		if floor and math.abs(floor.Y - from.Y) < 6 and flat(floor - root.Position).Magnitude < 35 then
+			pet.nextRetreat = now + RETREAT_COOLDOWN
+			hop(pet, floor, 0, 0.35, 4.5, true)
+			return true
+		end
+	end
+	return false
+end
+
+local function move(pet, player, root, now, world)
 	local from = pet.config:GetAttribute("To")
+	local speed = pet.speed
+	local cooldown = (COOLDOWNS[pet.variant] or COOLDOWNS.Normal) / speed
 
 	local strike = pet.strike
 	if strike then
@@ -114,54 +185,99 @@ local function move(pet, root, now, world)
 		if world.alive[slime] then
 			local position = SlimeMotion.sample(slime.config, now)
 			if flat(position - from).Magnitude < slime.radius + 3 then
-				world.damage(slime, pet.state.damage, strike.origin, strike.player)
+				world.damage(slime, strike.damage, strike.origin, player)
 				hurt(pet, RETALIATE)
 			end
 		end
 		if not pet.state.dead then
-			hop(pet, strike.origin, 0, 0.3, 2, true)
-			pet.nextAttack = now + 0.3 + COOLDOWN
+			hop(pet, strike.origin, 0, 0.3 / speed, 2, true)
+			pet.nextAttack = now + 0.3 / speed + cooldown
 		end
 		return
 	end
 
-	local home = root.CFrame:PointToWorldSpace(Vector3.new(3, -3, 4))
-	local goal, target = home, nil
-	if not pet.state.dead then
-		local best = HUNT
-		for slime in world.alive do
-			local position = SlimeMotion.sample(slime.config, now)
-			local distance = flat(position - root.Position).Magnitude
-			if distance < best and math.abs(position.Y - root.Position.Y) < 9 then
-				best, target = distance, slime
-				goal = position
-			end
-		end
-	end
-
-	local offset = goal - from
-	local distance = flat(offset).Magnitude
+	local home = root.CFrame:PointToWorldSpace(pet.slot)
 	if (home - from).Magnitude > 60 then
 		pet.config:SetAttribute("To", home)
 		hop(pet, home, 0, 0.2, 0)
 		return
 	end
 
-	if target and distance <= REACH then
+	local goal, target = home, nil
+	if not pet.state.dead then
+		if retreat(pet, root, from, now, world) then
+			return
+		end
+		local best = if pet.variant == "Spitter" then SPIT_RANGE else HUNT
+		for slime in world.alive do
+			local position = SlimeMotion.sample(slime.config, now)
+			local distance = flat(position - root.Position).Magnitude
+			if slime.segment == pet.segment and distance < best and math.abs(position.Y - root.Position.Y) < 9 then
+				best, target, goal = distance, slime, position
+			end
+		end
+	end
+
+	local offset = goal - from
+	local distance = flat(offset).Magnitude
+
+	if target and pet.variant == "Spitter" then
+		if distance <= SPIT_RANGE then
+			local origin = from + Vector3.new(0, pet.radius + 1, 0)
+			local aim = goal + Vector3.new(0, target.radius * 0.6, 0)
+			if now >= pet.nextAttack and world.clear(origin, aim) then
+				pet.nextAttack = now + cooldown
+				world.petSpit(origin, aim, (aim - origin).Magnitude / SPIT_SPEED, target, pet.state.damage, player, pet.color)
+			end
+			-- shoot from beside the owner rather than charging in
+			goal, target = home, nil
+			offset = goal - from
+			distance = flat(offset).Magnitude
+		end
+	end
+
+	local bouncer = pet.variant == "Bouncer"
+	if target and distance <= (if bouncer then LEAP else REACH) then
 		if now >= pet.nextAttack then
-			local away = if distance > 0.1 then flat(offset).Unit else Vector3.zero
-			local impact = goal - away * target.radius * 0.6
-			hop(pet, impact, 0.08, 0.26, 3)
-			pet.strike = { slime = target, origin = from, player = Players:GetPlayerByUserId(pet.config:GetAttribute("Owner")) }
+			local toward = if distance > 0.1 then flat(offset).Unit else Vector3.zero
+			local impact = goal - toward * target.radius * 0.6
+			hop(pet, impact, 0.08 / speed, (if bouncer then 0.4 else 0.26) / speed, if bouncer then 7 else 3)
+			pet.strike = { slime = target, origin = from, damage = pet.state.damage * (if bouncer then 1.4 else 1) }
 		end
 		return
 	end
 
 	if distance > 1.5 then
-		local spot = from + offset.Unit * math.min(offset.Magnitude, 8)
+		local spot = from + offset.Unit * math.min(offset.Magnitude, 8 * speed)
 		local floor = world.ground(spot.X, spot.Z) or Vector3.new(spot.X, home.Y, spot.Z)
-		hop(pet, floor, 0.08, if pet.state.dead then 0.32 else 0.24, if pet.state.dead then 0 else 1.6)
+		if pet.state.dead then
+			hop(pet, floor, 0.08, 0.32, 0)
+		else
+			hop(pet, floor, 0.08 / speed, 0.24 / speed, if bouncer then 3.5 else 1.6)
+		end
 	end
+end
+
+-- living pets, shaped like player targets so slimes can hunt them
+function PetCombat.foes(now)
+	local list = {}
+	for player, members in pets do
+		for _, pet in ipairs(members) do
+			if not pet.state.dead and not player:GetAttribute("Paused") then
+				local position = SlimeMotion.sample(pet.config, now) + Vector3.new(0, 1.5, 0)
+				table.insert(list, {
+					pet = true,
+					segment = pet.segment,
+					radius = pet.radius,
+					root = { Position = position, AssemblyLinearVelocity = Vector3.zero, Parent = pet.config },
+					hurt = function(amount)
+						hurt(pet, amount)
+					end,
+				})
+			end
+		end
+	end
+	return list
 end
 
 function PetCombat.step(targets, now, world)
@@ -179,35 +295,27 @@ function PetCombat.step(targets, now, world)
 		end
 		present[player] = true
 		local segment = world.segmentAt(root.Position.Z)
-		local pet = pets[player]
-		if pet and pet.value ~= value then
+		local members = pets[player]
+		if members and members.value ~= value then
 			discard(player)
-			pet = nil
+			members = nil
 		end
-		pet = pet or create(player, root, value, segment)
-		if not pet then
+		members = members or create(player, root, value, segment)
+		if not members then
 			continue
 		end
 
 		for _, state in states[player] do
-			if PetState.enter(state, segment) and state == pet.state then
+			PetState.enter(state, segment)
+		end
+
+		for _, pet in ipairs(members) do
+			pet.segment = segment
+			if pet.state.health ~= pet.config:GetAttribute("Health") then
 				sync(pet)
 			end
-		end
-
-		if now >= pet.nextHop then
-			move(pet, root, now, world)
-		end
-
-		if not pet.state.dead and not pet.strike and now - pet.touched >= 1 then
-			local position = SlimeMotion.sample(pet.config, now)
-			for slime in world.alive do
-				local offset = SlimeMotion.sample(slime.config, now) - position
-				if flat(offset).Magnitude < slime.radius + pet.radius and math.abs(offset.Y) < 5 then
-					pet.touched = now
-					hurt(pet, TOUCH)
-					break
-				end
+			if now >= pet.nextHop and not player:GetAttribute("Paused") then
+				move(pet, player, root, now, world)
 			end
 		end
 	end

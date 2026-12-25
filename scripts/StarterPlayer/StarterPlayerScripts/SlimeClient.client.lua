@@ -11,6 +11,7 @@ local Events = require(Map:WaitForChild("BiomeEventConfig"))
 local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
 
+local PetConfig = require(Slimes:WaitForChild("PetConfig"))
 local SlimeModel = require(Slimes:WaitForChild("SlimeModel"))
 local addBody, addFace = SlimeModel.addBody, SlimeModel.addFace
 local accessories, meshTemplate = SlimeModel.accessories, SlimeModel.meshTemplate
@@ -292,8 +293,9 @@ local function styleBar(gui, ghost)
 end
 
 local function setGhost(visual, ghost)
-	local part = petPart(visual.kind, visual.face, ghost)
-	part.Transparency = if ghost then GHOST else 0
+	local faded = ghost or visual.other
+	local part = petPart(visual.kind, visual.face, faded)
+	part.Transparency = if faded then GHOST else 0
 	part.CFrame = visual.part.CFrame
 	part.Size = Vector3.zero
 	visual.gui.Parent = part
@@ -380,8 +382,15 @@ local function add(slime)
 		return
 	end
 	local kind = SlimeKinds[biome][index]
+	if pet then
+		kind = PetConfig.look(kind, slime:GetAttribute("Variant"))
+	end
 	local face = slime:GetAttribute("Face")
-	local part = if pet then petPart(kind, face, false) else template:Clone()
+	local other = pet and slime:GetAttribute("Owner") ~= player.UserId
+	local part = if pet then petPart(kind, face, other) else template:Clone()
+	if other then
+		part.Transparency = 0.4
+	end
 	local size = part.Size
 	local scale = slime:GetAttribute("Scale")
 	local gui, fill = healthBar(part)
@@ -404,6 +413,7 @@ local function add(slime)
 		scale = scale,
 		baseSize = size * scale,
 		pet = pet,
+		other = other,
 		kind = kind,
 		face = face,
 		ghost = false,
@@ -719,7 +729,7 @@ local function swing()
 	local stats = weapon or WeaponConfig.Fists
 	local clock = os.clock()
 	local character = alive()
-	if clock < nextSwing or not character then
+	if clock < nextSwing or not character or player:GetAttribute("Paused") then
 		return
 	end
 	nextSwing = clock + 1 / stats.speed

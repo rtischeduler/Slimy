@@ -8,6 +8,8 @@ local Slimes = ReplicatedStorage:WaitForChild("Slimes")
 local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local PetConfig = require(Slimes:WaitForChild("PetConfig"))
 
+local TEAM = 2
+
 local storeOk, store = pcall(function()
 	return DataStoreService:GetDataStore("PlayerPets_v1")
 end)
@@ -23,6 +25,10 @@ local equipRemote = Instance.new("RemoteEvent")
 equipRemote.Name = "EquipPet"
 equipRemote.Parent = ReplicatedStorage
 
+local best = Instance.new("RemoteEvent")
+best.Name = "EquipBest"
+best.Parent = ReplicatedStorage
+
 local biomes = {}
 for biome in SlimeKinds do
 	table.insert(biomes, biome)
@@ -32,7 +38,8 @@ local rng = Random.new()
 local sessions = {}
 
 local function encode(pet)
-	return table.concat({ pet.biome, pet.kind, pet.face, pet.rarity }, "|")
+	-- pets saved before variants existed are plain singles
+	return table.concat({ pet.biome, pet.kind, pet.face, pet.rarity, pet.type or "Normal", pet.size or "Normal", pet.count or 1 }, "|")
 end
 
 local function owned(session)
@@ -41,13 +48,33 @@ local function owned(session)
 	return list
 end
 
+-- saves from before teams hold a single pet under `equipped`
+local function teamOf(data)
+	return table.clone(data.team or { data.equipped })
+end
+
+-- rough strength: damage rate times total health, spitters favoured for their range
+local function power(pet)
+	local size = PetConfig.size(pet.size)
+	local count = pet.count or 1
+	local group = PetConfig.Groups[count]
+	local weight = if pet.type == "Spitter" then 1.3 elseif pet.type == "Bouncer" then 1.1 else 1
+	local damage = (10 + 5 * pet.rarity) * size.damage * group.damage * count * size.speed * group.speed * weight
+	local health = (75 + 25 * pet.rarity) * size.health * group.health * count
+	return damage * math.sqrt(health)
+end
+
 local function publish(player, session)
 	local list = {}
 	for _, pet in owned(session) do
 		table.insert(list, encode(pet))
 	end
 	player:SetAttribute("PetInventory", table.concat(list, ";"))
-	player:SetAttribute("Pet", session.equipped and encode(session.equipped))
+	local team = {}
+	for _, pet in session.equipped do
+		table.insert(team, encode(pet))
+	end
+	player:SetAttribute("Pet", if #team > 0 then table.concat(team, ";") else nil)
 end
 
 local function save(player)
@@ -65,17 +92,15 @@ local function save(player)
 	end
 	session.saving = true
 	local added = table.move(session.unsaved, 1, count, 1, {})
-	local equipped = session.equipped
+	local equipped = table.clone(session.equipped)
 	local ok, result = pcall(function()
 		return store:UpdateAsync("p" .. player.UserId, function(old)
 			local data = old or { owned = {} }
 			local list = table.clone(data.owned)
 			table.move(added, 1, #added, #list + 1, list)
-			local keep = data.equipped
-			if changes > 0 then
-				keep = equipped
-			end
-			return { owned = list, equipped = keep }
+			local keep = if changes > 0 then equipped else teamOf(data)
+			-- `equipped` stays readable by servers still running the old script
+			return { owned = list, team = keep, equipped = keep[1] }
 		end)
 	end)
 	if ok then
@@ -86,7 +111,7 @@ local function save(player)
 		session.synced = true
 		session.savedChanges = changes
 		if session.changes == 0 then
-			session.equipped = result.equipped
+			session.equipped = teamOf(result)
 		end
 		publish(player, session)
 	else
@@ -97,7 +122,7 @@ local function save(player)
 end
 
 local function join(player)
-	local session = { stored = {}, unsaved = {}, changes = 0, savedChanges = 0 }
+	local session = { stored = {}, unsaved = {}, equipped = {}, changes = 0, savedChanges = 0 }
 	sessions[player] = session
 	publish(player, session)
 	if not store then
@@ -111,7 +136,7 @@ local function join(player)
 			if data and not session.synced then
 				session.stored = data.owned or {}
 				if session.changes == 0 then
-					session.equipped = data.equipped
+					session.equipped = teamOf(data)
 				end
 				publish(player, session)
 			end
@@ -151,6 +176,9 @@ buy.OnServerInvoke = function(player, choice)
 		face = PetConfig.Faces[rng:NextInteger(1, #PetConfig.Faces)],
 		rarity = PetConfig.rarity(jar.odds, rng:NextNumber(0, 100)),
 	}
+	for key, value in PetConfig.variant(jar.luck, rng) do
+		pet[key] = value
+	end
 	table.insert(session.unsaved, pet)
 	publish(player, session)
 	task.spawn(save, player)
@@ -160,20 +188,61 @@ buy.OnServerInvoke = function(player, choice)
 	return pet
 end
 
-equipRemote.OnServerEvent:Connect(function(player, value)
+equipRemote.OnServerEvent:Connect(function(player, value, on)
 	local session = sessions[player]
 	if not session or type(value) ~= "string" then
 		return
 	end
-	for _, pet in owned(session) do
-		if encode(pet) == value then
-			local same = session.equipped and encode(session.equipped) == value
-			session.equipped = if same then nil else pet
-			session.changes += 1
-			publish(player, session)
-			return
+	local team = session.equipped
+	if on == true then
+		local used = 0
+		for _, pet in team do
+			if encode(pet) == value then
+				used += 1
+			end
+		end
+		-- a second copy can only be equipped if a second copy is owned
+		for _, pet in owned(session) do
+			if encode(pet) == value then
+				if used == 0 then
+					table.insert(team, pet)
+					if #team > TEAM then
+						table.remove(team, 1)
+					end
+					session.changes += 1
+					publish(player, session)
+					return
+				end
+				used -= 1
+			end
+		end
+	else
+		for index, pet in team do
+			if encode(pet) == value then
+				table.remove(team, index)
+				session.changes += 1
+				publish(player, session)
+				return
+			end
 		end
 	end
+end)
+
+best.OnServerEvent:Connect(function(player)
+	local session = sessions[player]
+	if not session then
+		return
+	end
+	local list = owned(session)
+	if #list == 0 then
+		return
+	end
+	table.sort(list, function(a, b)
+		return power(a) > power(b)
+	end)
+	session.equipped = table.move(list, 1, math.min(TEAM, #list), 1, {})
+	session.changes += 1
+	publish(player, session)
 end)
 
 Players.PlayerAdded:Connect(join)

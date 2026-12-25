@@ -119,7 +119,7 @@ function builders.Inventory(body)
 	local pages, current = {}, 1
 	for index, name in { "Pets", "Weapons", "Abilities" } do
 		pages[index] = make("Frame", holder, {
-			Name = name .. "Page",
+			Name = if name == "Pets" then "CollectionPage" else name .. "Page",
 			Position = UDim2.fromScale(index - 1, 0),
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
@@ -143,12 +143,6 @@ function builders.Inventory(body)
 			end
 		end)
 	end
-	for row = 0, 2 do
-		for column = 0, 5 do
-			slot(pages[1], UDim2.fromOffset(19 + column * 83, 4 + row * 78), 72).Name = "PetSlot" .. (row * 6 + column + 1)
-		end
-	end
-	text(pages[1], "0 pets", UDim2.fromOffset(300, 26), UDim2.new(0.5, 0, 1, -22), 20, CREAM).Name = "PetCount"
 end
 
 function builders.Trade(body)
@@ -220,6 +214,7 @@ end
 local function show(name, quiet)
 	local previous = opened
 	opened = if previous == name then nil else name
+	gui:SetAttribute("Open", opened ~= nil)
 	if not quiet then
 		Sfx.play(if opened then "Click" else "Close")
 	end

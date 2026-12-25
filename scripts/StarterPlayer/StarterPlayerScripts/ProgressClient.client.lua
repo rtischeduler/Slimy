@@ -248,12 +248,62 @@ task.spawn(function()
 	end
 end)
 
+local heads = {}
+
+local function headFor(other)
+	local head = heads[other]
+	if head then
+		return head
+	end
+	head = round(make("ImageLabel", holder, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(26, 26),
+		BorderSizePixel = 0,
+		ZIndex = 6,
+	}), 13)
+	make("UIStroke", head, { Color = if other == player then WHITE else INK, Thickness = 2 })
+	heads[other] = head
+	task.spawn(function()
+		local ok, image = pcall(Players.GetUserThumbnailAsync, Players, other.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
+		if ok then
+			head.Image = image
+		end
+	end)
+	return head
+end
+
+local function moveHeads(furthest)
+	for _, other in Players:GetPlayers() do
+		local z = other:GetAttribute("TrackZ")
+		if not z then
+			continue
+		end
+		z = math.max(z, 0)
+		local head = headFor(other)
+		local along = (z % (COUNT * SEGMENT)) / (COUNT * SEGMENT)
+		head.Position = UDim2.fromOffset(EDGE + along * TRACK, 10)
+		-- in a biome you have not reached yet
+		local locked = math.floor(z / SEGMENT) * SEGMENT > furthest
+		head.ImageColor3 = if locked then rgb(90, 90, 90) else WHITE
+		head.ImageTransparency = if locked then 0.2 else 0
+		head.BackgroundColor3 = if locked then rgb(110, 110, 110) else rgb(84, 70, 110)
+	end
+end
+
+Players.PlayerRemoving:Connect(function(other)
+	if heads[other] then
+		heads[other]:Destroy()
+		heads[other] = nil
+	end
+end)
+
 local shown = nil
 
 while true do
 	local furthest = player:GetAttribute("Furthest")
 	if furthest then
 		unlock(furthest)
+		moveHeads(furthest)
 		local amount = math.clamp(furthest / (COUNT * SEGMENT), 0, 1)
 		if amount ~= shown then
 			shown = amount

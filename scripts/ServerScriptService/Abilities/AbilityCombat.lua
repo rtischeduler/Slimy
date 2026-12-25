@@ -68,7 +68,7 @@ function casts.Fire(player, character, root, humanoid, ability, level, now)
 end
 
 use.OnServerEvent:Connect(function(player, slot)
-	if slot ~= 1 and slot ~= 2 then
+	if (slot ~= 1 and slot ~= 2) or player:GetAttribute("Paused") then
 		return
 	end
 	local id = Config.slots(player)[slot]
@@ -96,6 +96,10 @@ end)
 
 function AbilityCombat.hurt(humanoid, amount)
 	local character = humanoid.Parent
+	local owner = character and Players:GetPlayerFromCharacter(character)
+	if owner and owner:GetAttribute("Paused") then
+		return
+	end
 	if character and (character:GetAttribute("ShieldUntil") or 0) > workspace:GetServerTimeNow() then
 		local left = character:GetAttribute("ShieldHealth") or 0
 		local blocked = math.min(left, amount)
