@@ -123,7 +123,7 @@ function builders.Inventory(body)
 		ClipsDescendants = true,
 	})
 	local pages, current = {}, 1
-	for index, name in { "Pets", "Weapons", "Abilities" } do
+	for index, name in { "Pets", "Weapons", "Abilities", "Index" } do
 		pages[index] = make("Frame", holder, {
 			Name = if name == "Pets" then "CollectionPage" else name .. "Page",
 			Position = UDim2.fromScale(index - 1, 0),
@@ -131,7 +131,7 @@ function builders.Inventory(body)
 			BackgroundTransparency = 1,
 		})
 		local tab = make("TextButton", body, {
-			Position = UDim2.fromOffset(index * 130 - 111, 0),
+			Position = UDim2.fromOffset(index * 128 - 122, 0),
 			Size = UDim2.fromOffset(122, 32),
 			BackgroundColor3 = rgb(84, 70, 110),
 			BorderSizePixel = 0,

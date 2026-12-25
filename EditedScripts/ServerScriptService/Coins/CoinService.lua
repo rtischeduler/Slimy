@@ -11,6 +11,7 @@ local DOUBLE_COINS_PASS = 2133077435
 local Upgrades = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
 
 local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
+local PetConfig = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("PetConfig"))
 
 local CoinService = {}
 
@@ -176,9 +177,13 @@ function CoinService.save(player)
 end
 
 function CoinService.drop(player, position, count)
-	if not sessions[player] then
+	local session = sessions[player]
+	if not session then
 		return
 	end
+	local exact = count * PetConfig.bonus(player, "coins") + (session.spare or 0)
+	count = math.floor(exact)
+	session.spare = exact - count
 	for _ = 1, count do
 		nextId += 1
 		drops[nextId] = { player = player, position = position, expires = os.clock() + LIFETIME }
