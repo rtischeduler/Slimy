@@ -17,6 +17,8 @@ local SOUNDS = {
 SOUNDS.Eruption = { id = 124118501165066, volume = 1, cooldown = 0.2, pitch = 1, spread = 0.08, range = 110 }
 SOUNDS.LavaBurn = { id = 115314740710185, volume = 0.6, cooldown = 0.35, pitch = 1, spread = 0.1 }
 SOUNDS.LavaBubble = { id = 318794788, volume = 0.3, cooldown = 0, pitch = 1, spread = 0, looped = true }
+SOUNDS.Rustle = { id = 100303349931924, volume = 0.7, cooldown = 0.1, pitch = 1, spread = 0.1 }
+SOUNDS.WaterSplash = { id = 126105529228330, volume = 0.7, cooldown = 0.1, pitch = 1, spread = 0.1 }
 local LOWEST, HIGHEST = 0.9, 1.12
 
 local Sfx = {}
