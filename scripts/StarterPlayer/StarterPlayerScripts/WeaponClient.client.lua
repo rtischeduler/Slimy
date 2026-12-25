@@ -124,9 +124,9 @@ local function setupShop()
 	end
 
 	local open = make("TextButton", slot, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
-	label(open, "Weapons", 8, 32)
-	preview(open, Config.get("Sword:4"), 46, 130)
-	label(open, "Open", 182, 26, GOLD)
+	label(open, "Weapons", 6, 28)
+	preview(open, Config.get("Sword:4"), 36, 84)
+	label(open, "Open", 120, 24, GOLD)
 
 	local panel = make("TextButton", slot.Parent, {
 		Size = UDim2.fromScale(1, 1),

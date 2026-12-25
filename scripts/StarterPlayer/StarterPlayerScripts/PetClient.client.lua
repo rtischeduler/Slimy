@@ -311,8 +311,8 @@ local function setupShop()
 	local open = make("TextButton", slot, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
 	label(open, "Pets", UDim2.fromScale(0.5, 0.12), UDim2.fromOffset(130, 32))
 	local preview = viewport(open, {
-		Position = UDim2.fromOffset(10, 55),
-		Size = UDim2.fromOffset(130, 110),
+		Position = UDim2.fromOffset(10, 36),
+		Size = UDim2.fromOffset(130, 84),
 	}, Vector3.new(0, 5, -12), Vector3.new(0, 2.1, 0))
 	label(open, "Open", UDim2.fromScale(0.5, 0.88), UDim2.fromOffset(130, 26), rgb(255, 220, 80))
 

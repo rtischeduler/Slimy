@@ -21,6 +21,7 @@ local report = ReplicatedStorage:WaitForChild("SlimeHit")
 
 local Weapons = ReplicatedStorage:WaitForChild("Weapons")
 local WeaponConfig = require(Weapons:WaitForChild("WeaponConfig"))
+local Upgrades = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
 local WeaponAnimations = require(Weapons:WaitForChild("WeaponAnimations"))
 
 local player = Players.LocalPlayer
@@ -756,6 +757,9 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 			return
 		end
 	elseif dead then
+		if not visual.died and close then
+			Sfx.play("SlimeSplat", position)
+		end
 		visual.died = visual.died or clock
 		local shrink = 1 - (clock - visual.died) / 0.3
 		if shrink <= 0 then
@@ -811,7 +815,7 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 			visual.leapt = true
 			if close then
 				splash(spot, tint, 3, 18, 1.5)
-				Sfx.play("Hit", spot)
+				Sfx.play(if spot.Y < 0.5 then "WaterSplash" else "Rustle", spot)
 			end
 		end
 	end
@@ -823,6 +827,7 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 		end
 		if close then
 			splash(position, visual.color, radius, if airborne then 7 else 10, if airborne then 0.75 else 1)
+			Sfx.play(if airborne then "SlimeJump" else "SlimeSplat", position)
 		end
 	end
 
@@ -931,7 +936,7 @@ end
 local function predictHit(hit, stats, source, lifetime)
 	local slime, visual = hit.slime, hit.visual
 	local clock = os.clock()
-	table.insert(visual.pending, { amount = stats.damage, expires = clock + lifetime })
+	table.insert(visual.pending, { amount = Upgrades.damage(game:GetService("Players").LocalPlayer, stats.damage), expires = clock + lifetime })
 	weaponHit(slime)
 	local health = predicted(visual, slime:GetAttribute("Health"), clock)
 	visual.health = health

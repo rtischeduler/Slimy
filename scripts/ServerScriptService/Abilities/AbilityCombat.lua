@@ -4,6 +4,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Abilities"):WaitForChild("AbilityConfig"))
 local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
 
+local Upgrades = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
+
 local use = Instance.new("RemoteEvent")
 use.Name = "UseAbility"
 use.Parent = ReplicatedStorage
@@ -55,14 +57,14 @@ function casts.Shockwave(player, character, root, humanoid, ability, level, now)
 		end
 	end
 	for _, slime in hits do
-		world.damage(slime, ability.amount[level], root.Position, player, ability.knock[level])
+		world.damage(slime, Upgrades.damage(player, ability.amount[level]), root.Position, player, ability.knock[level])
 	end
 	effect:FireAllClients("Shockwave", root.Position, radius, player)
 	return true
 end
 
 function casts.Fire(player, character, root, humanoid, ability, level, now)
-	character:SetAttribute("FireDamage", ability.amount[level])
+	character:SetAttribute("FireDamage", Upgrades.damage(player, ability.amount[level]))
 	character:SetAttribute("FireUntil", now + ability.duration[level])
 	return true
 end

@@ -18,6 +18,7 @@ local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
 local Variants = require(Slimes:WaitForChild("SlimeVariants"))
 
 local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
+local Upgrades = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
 local WeaponAnimations = require(ReplicatedStorage.Weapons:WaitForChild("WeaponAnimations"))
 
 while not ReplicatedStorage:GetAttribute("MapSeed") do
@@ -572,7 +573,7 @@ attack.OnServerEvent:Connect(function(player, id)
 		return
 	end
 	lastAttack[player] = math.max(allowed, now) + 1 / stats.speed - 0.03
-	parry[player] = { expires = now + PARRY_TIME, range = stats.range + 5, damage = stats.damage }
+	parry[player] = { expires = now + PARRY_TIME, range = stats.range + 5, damage = Upgrades.damage(player, stats.damage) }
 
 	local list = swings[player] or {}
 	swings[player] = list
@@ -622,7 +623,7 @@ report.OnServerEvent:Connect(function(player, id, claimed)
 			count += 1
 			config:SetAttribute("WeaponHitBy", player.UserId)
 			config:SetAttribute("WeaponHit", workspace:GetServerTimeNow())
-			local amount = stats.damage
+			local amount = Upgrades.damage(player, stats.damage)
 			if rng:NextNumber() < CRIT_CHANCE then
 				amount = math.floor(amount * CRIT_POWER)
 				config:SetAttribute("CritBy", player.UserId)

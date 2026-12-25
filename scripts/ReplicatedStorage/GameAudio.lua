@@ -297,7 +297,7 @@ end
 -- output: every client routes the sound into its own buses, so it is mixed and
 -- ducked like a client sound and heard once. Every client has a mixer
 -- because the install seeds a LocalScript that requires this module.
-local function route(player, bus, anchor)
+local function route(player, bus, anchor, range)
 	local emitter = nil
 	if anchor then
 		-- The old Sound API's fall-off (Inverse, full volume to 10 studs). Left unset, the
@@ -305,7 +305,7 @@ local function route(player, bus, anchor)
 		emitter = make("AudioEmitter", "GameAudioEmitter", anchor, {
 			AudioInteractionGroup = GROUP_PREFIX .. bus,
 			DistanceAttenuationMode = Enum.DistanceAttenuationMode.Inverse,
-			DistanceAttenuationBounds = NumberRange.new(10, 10000),
+			DistanceAttenuationBounds = NumberRange.new(range or 10, 10000),
 		})
 		wire(player, emitter)
 		if isClient then
@@ -530,7 +530,7 @@ function GameAudio.play(name, opts, extra)
 	player:SetAttribute("Bus", bus)
 	player:SetAttribute("Spatial", anchor ~= nil)
 	player.Parent = parentFor()
-	local emitter = route(player, bus, anchor)
+	local emitter = route(player, bus, anchor, opts.range)
 
 	local finished = false
 	local function forget()

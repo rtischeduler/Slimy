@@ -6,6 +6,7 @@ local Map = ReplicatedStorage:WaitForChild("Map")
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local Events = require(Map:WaitForChild("BiomeEventConfig"))
 local Kit = require(Map:WaitForChild("DecorKit"))
+local Sfx = require(ReplicatedStorage:WaitForChild("Sfx"))
 
 local MAX_ZOOM = 30
 local rgb = Color3.fromRGB
@@ -531,9 +532,31 @@ ReplicatedStorage:WaitForChild("Eruption").OnClientEvent:Connect(function(source
 	Kit.hexagon(warning, Events.LavaRadius * 0.8, rgb(232, 62, 36), NEON)
 	local shadow = make(warning)
 	Kit.fade(shadow, 0.55)
-	table.insert(pools, { source = source, target = target, ball = lavaBall(), warning = shadow, age = 0 })
+	table.insert(pools, { source = source, target = target, ball = lavaBall(), warning = shadow, age = 0, burn = 0 })
+	Sfx.play("Eruption", source)
 	rumble(0.25)
 end)
+
+local function burning(target)
+	local function inside(position)
+		local offset = position - target
+		return (offset * FLAT).Magnitude < Events.LavaRadius and math.abs(offset.Y) < 7
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if root and humanoid and humanoid.Health > 0 and inside(root.Position) then
+		return true
+	end
+	local slimes = workspace:FindFirstChild("Slimes")
+	for _, slime in if slimes then slimes:GetChildren() else {} do
+		local to = slime:GetAttribute("To")
+		if to and not slime:GetAttribute("Dead") and inside(to) then
+			return true
+		end
+	end
+	return false
+end
 
 local function updateLava(dt)
 	for index = #pools, 1, -1 do
@@ -573,6 +596,12 @@ local function updateLava(dt)
 			rumble(0.35)
 			for _ = 1, 24 do
 				spark(pool.target + UP, Vector3.new(number(-14, 14), number(8, 22), number(-14, 14)), number(0.35, 0.9), number(0.6, 1.1), pick({ rgb(255, 214, 70), rgb(255, 130, 32), rgb(232, 62, 36) }), 40)
+			end
+		end
+		if current == "Volcano" and after < Events.LavaHot and pool.age >= pool.burn then
+			pool.burn = pool.age + 0.5
+			if burning(pool.target) then
+				Sfx.play("LavaBurn", pool.target)
 			end
 		end
 		local cooling = math.clamp(after / Events.LavaCool, 0, 1)
@@ -685,6 +714,8 @@ task.spawn(function()
 	end
 end)
 
+local bubbling = nil
+
 RunService.RenderStepped:Connect(function(dt)
 	local camera = workspace.CurrentCamera
 	local character = player.Character
@@ -696,6 +727,15 @@ RunService.RenderStepped:Connect(function(dt)
 	local clock = os.clock()
 	local biome = MapGenerator.biomeName(seed, position.Z)
 	local segment = math.floor(math.max(position.Z, 0) / Events.SegmentLength)
+
+	if biome == "Volcano" then
+		if not bubbling or not bubbling.Parent then
+			bubbling = Sfx.play("LavaBubble")
+		end
+	elseif bubbling then
+		bubbling:Destroy()
+		bubbling = nil
+	end
 
 	if biome ~= current then
 		current = biome

@@ -108,9 +108,9 @@ end
 local function setupShop()
 	local slot = find("AbilitiesSlot")
 	local open = make("TextButton", slot, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
-	label(open, "Abilities", UDim2.fromOffset(4, 8), UDim2.new(1, -8, 0, 32))
-	icon(open, "Fire", UDim2.fromOffset(27, 60), UDim2.fromOffset(96, 96))
-	label(open, "Open", UDim2.fromOffset(4, 182), UDim2.new(1, -8, 0, 26), GOLD)
+	label(open, "Abilities", UDim2.fromOffset(4, 6), UDim2.new(1, -8, 0, 28))
+	icon(open, "Fire", UDim2.fromOffset(35, 37), UDim2.fromOffset(80, 80))
+	label(open, "Open", UDim2.fromOffset(4, 120), UDim2.new(1, -8, 0, 24), GOLD)
 
 	local panel = make("TextButton", slot.Parent, {
 		Size = UDim2.fromScale(1, 1),

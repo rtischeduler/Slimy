@@ -6,6 +6,7 @@ local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
 local PetConfig = require(Slimes:WaitForChild("PetConfig"))
 local PetState = require(script.Parent:WaitForChild("PetState"))
+local Upgrades = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
 
 local HUNT = 22
 local REACH = 9
@@ -63,6 +64,16 @@ local function sync(pet)
 	pet.config:SetAttribute("Dead", pet.state.dead)
 end
 
+local function fortify(player, state)
+	local max = math.floor(state.base * Upgrades.value(player, "PetHealth") + 0.5)
+	if state.max == max then
+		return false
+	end
+	state.health = math.floor(state.health * max / state.max + 0.5)
+	state.max = max
+	return true
+end
+
 local function create(player, root, value, segment)
 	states[player] = states[player] or {}
 	local list, seen = {}, {}
@@ -87,8 +98,11 @@ local function create(player, root, value, segment)
 				state.max = math.floor(state.max * size.health * group.health)
 				state.health = state.max
 				state.damage *= size.damage * group.damage
+				state.base = state.max
 				states[player][key] = state
 			end
+
+			fortify(player, state)
 
 			local config = Instance.new("Configuration")
 			config.Name = "Pet"
@@ -144,7 +158,7 @@ local function hurt(pet, amount)
 end
 
 -- bounce away from a slime that is too close, staying near the owner
-local function retreat(pet, root, from, now, world)
+local function retreat(pet, root, from, now, world, dodge)
 	if now < pet.nextRetreat then
 		return false
 	end
@@ -165,7 +179,7 @@ local function retreat(pet, root, from, now, world)
 		local spot = from + direction * RETREAT
 		local floor = world.ground(spot.X, spot.Z)
 		if floor and math.abs(floor.Y - from.Y) < 6 and flat(floor - root.Position).Magnitude < 35 then
-			pet.nextRetreat = now + RETREAT_COOLDOWN
+			pet.nextRetreat = now + RETREAT_COOLDOWN * (1 - dodge * 1.5)
 			hop(pet, floor, 0, 0.35, 4.5, true)
 			return true
 		end
@@ -175,7 +189,8 @@ end
 
 local function move(pet, player, root, now, world)
 	local from = pet.config:GetAttribute("To")
-	local speed = pet.speed
+	local speed = pet.speed * Upgrades.value(player, "PetSpeed")
+	local power = Upgrades.value(player, "PetDamage")
 	local cooldown = (COOLDOWNS[pet.variant] or COOLDOWNS.Normal) / speed
 
 	local strike = pet.strike
@@ -205,7 +220,7 @@ local function move(pet, player, root, now, world)
 
 	local goal, target = home, nil
 	if not pet.state.dead then
-		if retreat(pet, root, from, now, world) then
+		if retreat(pet, root, from, now, world, Upgrades.value(player, "PetDodge") / 100) then
 			return
 		end
 		local best = if pet.variant == "Spitter" then SPIT_RANGE else HUNT
@@ -227,7 +242,7 @@ local function move(pet, player, root, now, world)
 			local aim = goal + Vector3.new(0, target.radius * 0.6, 0)
 			if now >= pet.nextAttack and world.clear(origin, aim) then
 				pet.nextAttack = now + cooldown
-				world.petSpit(origin, aim, (aim - origin).Magnitude / SPIT_SPEED, target, pet.state.damage, player, pet.color)
+				world.petSpit(origin, aim, (aim - origin).Magnitude / SPIT_SPEED, target, pet.state.damage * power, player, pet.color)
 			end
 			-- shoot from beside the owner rather than charging in
 			goal, target = home, nil
@@ -242,7 +257,7 @@ local function move(pet, player, root, now, world)
 			local toward = if distance > 0.1 then flat(offset).Unit else Vector3.zero
 			local impact = goal - toward * target.radius * 0.6
 			hop(pet, impact, 0.08 / speed, (if bouncer then 0.4 else 0.26) / speed, if bouncer then 7 else 3)
-			pet.strike = { slime = target, origin = from, damage = pet.state.damage * (if bouncer then 1.4 else 1) }
+			pet.strike = { slime = target, origin = from, damage = pet.state.damage * power * (if bouncer then 1.4 else 1) }
 		end
 		return
 	end
@@ -271,6 +286,9 @@ function PetCombat.foes(now)
 					radius = pet.radius,
 					root = { Position = position, AssemblyLinearVelocity = Vector3.zero, Parent = pet.config },
 					hurt = function(amount)
+						if math.random() * 100 < Upgrades.value(player, "PetDodge") then
+							return
+						end
 						hurt(pet, amount)
 					end,
 				})
@@ -317,6 +335,9 @@ function PetCombat.step(targets, now, world)
 
 		for _, pet in ipairs(members) do
 			pet.segment = segment
+			if fortify(player, pet.state) then
+				pet.config:SetAttribute("MaxHealth", pet.state.max)
+			end
 			if pet.state.health ~= pet.config:GetAttribute("Health") then
 				sync(pet)
 			end

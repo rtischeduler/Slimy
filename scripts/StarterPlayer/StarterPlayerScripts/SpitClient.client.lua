@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Variants = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
+local Sfx = require(ReplicatedStorage:WaitForChild("Sfx"))
 local player = Players.LocalPlayer
 local rng = Random.new()
 local flying = {}
@@ -105,6 +106,7 @@ ReplicatedStorage:WaitForChild("SlimeSplat").OnClientEvent:Connect(function(id, 
 		flying[id] = nil
 	end
 	burst(position, color, lasts)
+	Sfx.play("SlimeSplat", position)
 	if victim == player.UserId then
 		splatScreen(color)
 	end

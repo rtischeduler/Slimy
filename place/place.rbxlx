@@ -1950,6 +1950,7 @@ local report = ReplicatedStorage:WaitForChild("SlimeHit")
 
 local Weapons = ReplicatedStorage:WaitForChild("Weapons")
 local WeaponConfig = require(Weapons:WaitForChild("WeaponConfig"))
+local Upgrades = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
 local WeaponAnimations = require(Weapons:WaitForChild("WeaponAnimations"))
 
 local player = Players.LocalPlayer
@@ -2685,6 +2686,9 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 			return
 		end
 	elseif dead then
+		if not visual.died and close then
+			Sfx.play("SlimeSplat", position)
+		end
 		visual.died = visual.died or clock
 		local shrink = 1 - (clock - visual.died) / 0.3
 		if shrink <= 0 then
@@ -2740,7 +2744,7 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 			visual.leapt = true
 			if close then
 				splash(spot, tint, 3, 18, 1.5)
-				Sfx.play("Hit", spot)
+				Sfx.play(if spot.Y < 0.5 then "WaterSplash" else "Rustle", spot)
 			end
 		end
 	end
@@ -2752,6 +2756,7 @@ local function update(slime, visual, dt, clock, now, cameraPosition)
 		end
 		if close then
 			splash(position, visual.color, radius, if airborne then 7 else 10, if airborne then 0.75 else 1)
+			Sfx.play(if airborne then "SlimeJump" else "SlimeSplat", position)
 		end
 	end
 
@@ -2860,7 +2865,7 @@ end
 local function predictHit(hit, stats, source, lifetime)
 	local slime, visual = hit.slime, hit.visual
 	local clock = os.clock()
-	table.insert(visual.pending, { amount = stats.damage, expires = clock + lifetime })
+	table.insert(visual.pending, { amount = Upgrades.damage(game:GetService("Players").LocalPlayer, stats.damage), expires = clock + lifetime })
 	weaponHit(slime)
 	local health = predicted(visual, slime:GetAttribute("Health"), clock)
 	visual.health = health
@@ -3548,11 +3553,11 @@ function builders.Trade(body)
 end
 
 function builders.Shop(body)
-	local card = panelImage(150, 220, SLOT_COLOR, 18, 41)
+	local card = panelImage(150, 150, SLOT_COLOR, 18, 41)
 	for column = 0, 2 do
 		local panel = theme("slot", art("ImageLabel", body, card, SLOT_COLOR, {
-			Position = UDim2.fromOffset(20 + column * 165, 16),
-			Size = UDim2.fromOffset(150, 220),
+			Position = UDim2.fromOffset(20 + column * 165, 12),
+			Size = UDim2.fromOffset(150, 150),
 		}))
 		if column == 0 then
 			panel.Name = "PetsSlot"
@@ -3562,6 +3567,12 @@ function builders.Shop(body)
 			panel.Name = "AbilitiesSlot"
 		end
 	end
+	local wide = panelImage(480, 132, SLOT_COLOR, 18, 43)
+	theme("slot", art("ImageLabel", body, wide, SLOT_COLOR, {
+		Name = "UpgradesSlot",
+		Position = UDim2.fromOffset(20, 176),
+		Size = UDim2.fromOffset(480, 132),
+	}))
 end
 
 local Config = require(ReplicatedStorage.Map:WaitForChild("MapConfig"))
@@ -4576,8 +4587,8 @@ local function setupShop()
 	local open = make("TextButton", slot, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
 	label(open, "Pets", UDim2.fromScale(0.5, 0.12), UDim2.fromOffset(130, 32))
 	local preview = viewport(open, {
-		Position = UDim2.fromOffset(10, 55),
-		Size = UDim2.fromOffset(130, 110),
+		Position = UDim2.fromOffset(10, 36),
+		Size = UDim2.fromOffset(130, 84),
 	}, Vector3.new(0, 5, -12), Vector3.new(0, 2.1, 0))
 	label(open, "Open", UDim2.fromScale(0.5, 0.88), UDim2.fromOffset(130, 26), rgb(255, 220, 80))
 
@@ -4816,9 +4827,9 @@ local function setupShop()
 	end
 
 	local open = make("TextButton", slot, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
-	label(open, "Weapons", 8, 32)
-	preview(open, Config.get("Sword:4"), 46, 130)
-	label(open, "Open", 182, 26, GOLD)
+	label(open, "Weapons", 6, 28)
+	preview(open, Config.get("Sword:4"), 36, 84)
+	label(open, "Open", 120, 24, GOLD)
 
 	local panel = make("TextButton", slot.Parent, {
 		Size = UDim2.fromScale(1, 1),
@@ -5488,9 +5499,9 @@ end
 local function setupShop()
 	local slot = find("AbilitiesSlot")
 	local open = make("TextButton", slot, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
-	label(open, "Abilities", UDim2.fromOffset(4, 8), UDim2.new(1, -8, 0, 32))
-	icon(open, "Fire", UDim2.fromOffset(27, 60), UDim2.fromOffset(96, 96))
-	label(open, "Open", UDim2.fromOffset(4, 182), UDim2.new(1, -8, 0, 26), GOLD)
+	label(open, "Abilities", UDim2.fromOffset(4, 6), UDim2.new(1, -8, 0, 28))
+	icon(open, "Fire", UDim2.fromOffset(35, 37), UDim2.fromOffset(80, 80))
+	label(open, "Open", UDim2.fromOffset(4, 120), UDim2.new(1, -8, 0, 24), GOLD)
 
 	local panel = make("TextButton", slot.Parent, {
 		Size = UDim2.fromScale(1, 1),
@@ -6111,6 +6122,7 @@ local Map = ReplicatedStorage:WaitForChild("Map")
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local Events = require(Map:WaitForChild("BiomeEventConfig"))
 local Kit = require(Map:WaitForChild("DecorKit"))
+local Sfx = require(ReplicatedStorage:WaitForChild("Sfx"))
 
 local MAX_ZOOM = 30
 local rgb = Color3.fromRGB
@@ -6636,9 +6648,31 @@ ReplicatedStorage:WaitForChild("Eruption").OnClientEvent:Connect(function(source
 	Kit.hexagon(warning, Events.LavaRadius * 0.8, rgb(232, 62, 36), NEON)
 	local shadow = make(warning)
 	Kit.fade(shadow, 0.55)
-	table.insert(pools, { source = source, target = target, ball = lavaBall(), warning = shadow, age = 0 })
+	table.insert(pools, { source = source, target = target, ball = lavaBall(), warning = shadow, age = 0, burn = 0 })
+	Sfx.play("Eruption", source)
 	rumble(0.25)
 end)
+
+local function burning(target)
+	local function inside(position)
+		local offset = position - target
+		return (offset * FLAT).Magnitude < Events.LavaRadius and math.abs(offset.Y) < 7
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if root and humanoid and humanoid.Health > 0 and inside(root.Position) then
+		return true
+	end
+	local slimes = workspace:FindFirstChild("Slimes")
+	for _, slime in if slimes then slimes:GetChildren() else {} do
+		local to = slime:GetAttribute("To")
+		if to and not slime:GetAttribute("Dead") and inside(to) then
+			return true
+		end
+	end
+	return false
+end
 
 local function updateLava(dt)
 	for index = #pools, 1, -1 do
@@ -6678,6 +6712,12 @@ local function updateLava(dt)
 			rumble(0.35)
 			for _ = 1, 24 do
 				spark(pool.target + UP, Vector3.new(number(-14, 14), number(8, 22), number(-14, 14)), number(0.35, 0.9), number(0.6, 1.1), pick({ rgb(255, 214, 70), rgb(255, 130, 32), rgb(232, 62, 36) }), 40)
+			end
+		end
+		if current == "Volcano" and after < Events.LavaHot and pool.age >= pool.burn then
+			pool.burn = pool.age + 0.5
+			if burning(pool.target) then
+				Sfx.play("LavaBurn", pool.target)
 			end
 		end
 		local cooling = math.clamp(after / Events.LavaCool, 0, 1)
@@ -6790,6 +6830,8 @@ task.spawn(function()
 	end
 end)
 
+local bubbling = nil
+
 RunService.RenderStepped:Connect(function(dt)
 	local camera = workspace.CurrentCamera
 	local character = player.Character
@@ -6801,6 +6843,15 @@ RunService.RenderStepped:Connect(function(dt)
 	local clock = os.clock()
 	local biome = MapGenerator.biomeName(seed, position.Z)
 	local segment = math.floor(math.max(position.Z, 0) / Events.SegmentLength)
+
+	if biome == "Volcano" then
+		if not bubbling or not bubbling.Parent then
+			bubbling = Sfx.play("LavaBubble")
+		end
+	elseif bubbling then
+		bubbling:Destroy()
+		bubbling = nil
+	end
 
 	if biome ~= current then
 		current = biome
@@ -7399,6 +7450,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Variants = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
+local Sfx = require(ReplicatedStorage:WaitForChild("Sfx"))
 local player = Players.LocalPlayer
 local rng = Random.new()
 local flying = {}
@@ -7498,6 +7550,7 @@ ReplicatedStorage:WaitForChild("SlimeSplat").OnClientEvent:Connect(function(id, 
 		flying[id] = nil
 	end
 	burst(position, color, lasts)
+	Sfx.play("SlimeSplat", position)
 	if victim == player.UserId then
 		splatScreen(color)
 	end
@@ -8272,11 +8325,176 @@ build()
 ]]></string>
           <int64 name="SourceAssetId">-1</int64>
           <BinaryString name="Tags"></BinaryString>
-          <UniqueId name="UniqueId">11fc808b55614082cb1c390200000000</UniqueId>
+          <UniqueId name="UniqueId">06417bcb61ba1cf0cb1c39ae00000000</UniqueId>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="56">
+        <Properties>
+          <string name="Name">UpgradeClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
+local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
+local buy = ReplicatedStorage:WaitForChild("BuyUpgrade")
+
+local rgb = Color3.fromRGB
+local WHITE = rgb(255, 255, 255)
+local CARD = rgb(58, 48, 74)
+local GOLD = rgb(255, 220, 80)
+local EMPTY = rgb(34, 28, 46)
+
+local player = Players.LocalPlayer
+local menus = player:WaitForChild("PlayerGui"):WaitForChild("Menus")
+
+local function make(className, parent, properties)
+	local instance = Instance.new(className)
+	for key, value in properties do
+		instance[key] = value
+	end
+	instance.Parent = parent
+	return instance
+end
+
+local function box(className, parent, position, size, color)
+	local instance = make(className, parent, { Position = position, Size = size, BackgroundColor3 = color, BorderSizePixel = 0 })
+	if instance:IsA("TextButton") then
+		instance.Text = ""
+	end
+	make("UICorner", instance, { CornerRadius = UDim.new(0, 10) })
+	return instance
+end
+
+local function label(parent, value, position, size, color)
+	local text = make("TextLabel", parent, {
+		BackgroundTransparency = 1,
+		Position = position,
+		Size = size,
+		FontFace = Font.new(PolyArt.Font),
+		Text = value,
+		TextScaled = true,
+		TextColor3 = color or WHITE,
+	})
+	make("UIStroke", text, { Color = PolyArt.Ink, Thickness = 1.5 })
+	return text
+end
+
+local function card(parent, upgrade, column, row)
+	local frame = box("Frame", parent, UDim2.fromOffset(6 + column * 129, 44 + row * 137), UDim2.fromOffset(123, 132), CARD)
+	label(frame, upgrade.name, UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 24), upgrade.color)
+	local amount = label(frame, "", UDim2.fromOffset(4, 30), UDim2.new(1, -8, 0, 20))
+	local pips = {}
+	for index = 1, Config.MaxLevel do
+		pips[index] = make("Frame", frame, {
+			Position = UDim2.fromOffset(8 + (index - 1) * 11, 55),
+			Size = UDim2.fromOffset(9, 10),
+			BackgroundColor3 = EMPTY,
+			BorderSizePixel = 0,
+		})
+	end
+	local rank = label(frame, "", UDim2.fromOffset(4, 70), UDim2.new(1, -8, 0, 18))
+	local button = box("TextButton", frame, UDim2.new(0, 8, 1, -40), UDim2.new(1, -16, 0, 34), rgb(78, 160, 80))
+	local price = label(button, "", UDim2.fromOffset(4, 5), UDim2.new(1, -8, 0, 24))
+
+	local note = nil
+	local function refresh()
+		local level = Config.level(player, upgrade.id)
+		local full = level >= Config.MaxLevel
+		local now = string.format(upgrade.format, Config.valueAt(upgrade, level))
+		amount.Text = if full then now else now .. "  >  " .. string.format(upgrade.format, Config.valueAt(upgrade, level + 1))
+		rank.Text = `Level {level}/{Config.MaxLevel}`
+		for index, pip in pips do
+			pip.BackgroundColor3 = if index <= level then upgrade.color else EMPTY
+		end
+		button.BackgroundColor3 = if full then rgb(84, 70, 110) else rgb(78, 160, 80)
+		price.Text = note or (if full then "Maxed" else `{Config.cost(upgrade, level + 1)} Coins`)
+		price.TextColor3 = if full then GOLD else WHITE
+	end
+
+	button.Activated:Connect(function()
+		if note or Config.level(player, upgrade.id) >= Config.MaxLevel then
+			return
+		end
+		note = "..."
+		refresh()
+		local sent, bought, reason = pcall(buy.InvokeServer, buy, upgrade.id)
+		if sent and bought then
+			note = nil
+			refresh()
+			Motion.pop(frame, 0, 0.85)
+		else
+			note = if sent then reason else "Try again"
+			refresh()
+			task.wait(1.5)
+			note = nil
+			refresh()
+		end
+	end)
+	player:GetAttributeChangedSignal(Config.attribute(upgrade.id)):Connect(refresh)
+	refresh()
+end
+
+local slot = menus:FindFirstChild("UpgradesSlot", true)
+while not slot do
+	task.wait(0.2)
+	slot = menus:FindFirstChild("UpgradesSlot", true)
+end
+
+local open = make("TextButton", slot, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
+label(open, "Upgrades", UDim2.fromOffset(4, 24), UDim2.new(1, -8, 0, 52))
+label(open, "Open", UDim2.fromOffset(4, 86), UDim2.new(1, -8, 0, 26), GOLD)
+
+local panel = make("TextButton", slot.Parent, {
+	Size = UDim2.fromScale(1, 1),
+	BorderSizePixel = 0,
+	AutoButtonColor = false,
+	Text = "",
+	Visible = false,
+	ZIndex = 5,
+})
+make("UICorner", panel, { CornerRadius = UDim.new(0, 12) })
+panel:SetAttribute("Still", true)
+local function shade()
+	panel.BackgroundColor3 = slot.ImageColor3:Lerp(Color3.new(0, 0, 0), 0.3)
+end
+slot:GetPropertyChangedSignal("ImageColor3"):Connect(shade)
+shade()
+
+label(panel, "Upgrades", UDim2.fromOffset(110, 6), UDim2.new(1, -220, 0, 32))
+local back = box("TextButton", panel, UDim2.new(1, -90, 0, 6), UDim2.fromOffset(82, 32), rgb(200, 84, 92))
+label(back, "Back", UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 24))
+for index, upgrade in Config.List do
+	card(panel, upgrade, (index - 1) % 4, (index - 1) // 4)
+end
+
+back.Activated:Connect(function()
+	Motion.close(panel)
+end)
+open.Activated:Connect(function()
+	Motion.open(panel)
+end)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">248c847e3ddacefecb1c3f2300000002</UniqueId>
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterCharacterScripts" referent="56">
+    <Item class="StarterCharacterScripts" referent="57">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8291,7 +8509,7 @@ build()
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPack" referent="57">
+  <Item class="StarterPack" referent="58">
     <Properties>
       <string name="Name">StarterPack</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8305,7 +8523,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000036d</UniqueId>
     </Properties>
   </Item>
-  <Item class="StarterGui" referent="58">
+  <Item class="StarterGui" referent="59">
     <Properties>
       <string name="Name">StarterGui</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8328,7 +8546,7 @@ build()
       <token name="VirtualCursorMode">0</token>
     </Properties>
   </Item>
-  <Item class="LocalizationService" referent="59">
+  <Item class="LocalizationService" referent="60">
     <Properties>
       <string name="Name">LocalizationService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8342,7 +8560,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000370</UniqueId>
     </Properties>
   </Item>
-  <Item class="TeleportService" referent="60">
+  <Item class="TeleportService" referent="61">
     <Properties>
       <string name="Name">Teleport Service</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8356,7 +8574,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000374</UniqueId>
     </Properties>
   </Item>
-  <Item class="CollectionService" referent="61">
+  <Item class="CollectionService" referent="62">
     <Properties>
       <string name="Name">CollectionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8370,7 +8588,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000346</UniqueId>
     </Properties>
   </Item>
-  <Item class="PhysicsService" referent="62">
+  <Item class="PhysicsService" referent="63">
     <Properties>
       <string name="Name">PhysicsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8384,7 +8602,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000376</UniqueId>
     </Properties>
   </Item>
-  <Item class="InsertService" referent="63">
+  <Item class="InsertService" referent="64">
     <Properties>
       <string name="Name">InsertService</string>
       <bool name="AllowInsertFreeModels">false</bool>
@@ -8398,7 +8616,7 @@ build()
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000379</UniqueId>
     </Properties>
-    <Item class="StringValue" referent="64">
+    <Item class="StringValue" referent="65">
       <Properties>
         <string name="Name">InsertionHash</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8414,7 +8632,7 @@ build()
       </Properties>
     </Item>
   </Item>
-  <Item class="GamePassService" referent="65">
+  <Item class="GamePassService" referent="66">
     <Properties>
       <string name="Name">GamePassService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8428,7 +8646,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037a</UniqueId>
     </Properties>
   </Item>
-  <Item class="Debris" referent="66">
+  <Item class="Debris" referent="67">
     <Properties>
       <string name="Name">Debris</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8443,7 +8661,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037b</UniqueId>
     </Properties>
   </Item>
-  <Item class="CookiesService" referent="67">
+  <Item class="CookiesService" referent="68">
     <Properties>
       <string name="Name">CookiesService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8457,7 +8675,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037c</UniqueId>
     </Properties>
   </Item>
-  <Item class="Selection" referent="68">
+  <Item class="Selection" referent="69">
     <Properties>
       <string name="Name">Selection</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8471,7 +8689,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037d</UniqueId>
     </Properties>
   </Item>
-  <Item class="VRService" referent="69">
+  <Item class="VRService" referent="70">
     <Properties>
       <string name="Name">VRService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8490,7 +8708,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000381</UniqueId>
     </Properties>
   </Item>
-  <Item class="ContextActionService" referent="70">
+  <Item class="ContextActionService" referent="71">
     <Properties>
       <string name="Name">ContextActionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8504,7 +8722,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000382</UniqueId>
     </Properties>
   </Item>
-  <Item class="ScriptService" referent="71">
+  <Item class="ScriptService" referent="72">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8518,7 +8736,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000383</UniqueId>
     </Properties>
   </Item>
-  <Item class="AssetService" referent="72">
+  <Item class="AssetService" referent="73">
     <Properties>
       <string name="Name">AssetService</string>
       <bool name="AllowInsertFreeAssets">true</bool>
@@ -8533,7 +8751,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000384</UniqueId>
     </Properties>
   </Item>
-  <Item class="TouchInputService" referent="73">
+  <Item class="TouchInputService" referent="74">
     <Properties>
       <string name="Name">TouchInputService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8547,7 +8765,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000386</UniqueId>
     </Properties>
   </Item>
-  <Item class="AvatarSettings" referent="74">
+  <Item class="AvatarSettings" referent="75">
     <Properties>
       <string name="Name">AvatarSettings</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8561,7 +8779,7 @@ build()
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000038c</UniqueId>
     </Properties>
-    <Item class="AvatarRules" referent="75">
+    <Item class="AvatarRules" referent="76">
       <Properties>
         <string name="Name">DefaultAvatarRules</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8575,7 +8793,7 @@ build()
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee3</UniqueId>
       </Properties>
-      <Item class="AvatarBodyRules" referent="76">
+      <Item class="AvatarBodyRules" referent="77">
         <Properties>
           <string name="Name">AvatarBodyRules</string>
           <token name="AppearanceMode">0</token>
@@ -8634,7 +8852,7 @@ build()
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee4</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarCollisionRules" referent="77">
+      <Item class="AvatarCollisionRules" referent="78">
         <Properties>
           <string name="Name">AvatarCollisionRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8662,7 +8880,7 @@ build()
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee5</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAbilityRules" referent="78">
+      <Item class="AvatarAbilityRules" referent="79">
         <Properties>
           <string name="Name">AvatarAbilityRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8690,7 +8908,7 @@ build()
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee6</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAnimationRules" referent="79">
+      <Item class="AvatarAnimationRules" referent="80">
         <Properties>
           <string name="Name">AvatarAnimationRules</string>
           <token name="AnimationClipsMode">0</token>
@@ -8743,7 +8961,7 @@ build()
           <int64 name="WaveEmoteOverride">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarAccessoryRules" referent="80">
+      <Item class="AvatarAccessoryRules" referent="81">
         <Properties>
           <string name="Name">AvatarAccessoryRules</string>
           <token name="AccessoryMode">0</token>
@@ -8793,7 +9011,7 @@ build()
           <int64 name="WaistAccessoryOverrideStorage">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarClothingRules" referent="81">
+      <Item class="AvatarClothingRules" referent="82">
         <Properties>
           <string name="Name">AvatarClothingRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8852,7 +9070,7 @@ build()
       </Item>
     </Item>
   </Item>
-  <Item class="LodDataService" referent="82">
+  <Item class="LodDataService" referent="83">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8866,7 +9084,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003be</UniqueId>
     </Properties>
   </Item>
-  <Item class="Packages" referent="83">
+  <Item class="Packages" referent="84">
     <Properties>
       <string name="Name">Packages</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8884,7 +9102,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000390</UniqueId>
     </Properties>
   </Item>
-  <Item class="GuidRegistryService" referent="84">
+  <Item class="GuidRegistryService" referent="85">
     <Properties>
       <string name="Name">GuidRegistryService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8898,7 +9116,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000391</UniqueId>
     </Properties>
   </Item>
-  <Item class="ConfigureServerService" referent="85">
+  <Item class="ConfigureServerService" referent="86">
     <Properties>
       <string name="Name">ConfigureServerService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8912,7 +9130,7 @@ build()
       <UniqueId name="UniqueId">5c146097571060f00a7981d000000398</UniqueId>
     </Properties>
   </Item>
-  <Item class="DataStoreService" referent="86">
+  <Item class="DataStoreService" referent="87">
     <Properties>
       <string name="Name">DataStoreService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8928,7 +9146,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bc</UniqueId>
     </Properties>
   </Item>
-  <Item class="HttpService" referent="87">
+  <Item class="HttpService" referent="88">
     <Properties>
       <string name="Name">HttpService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -8943,7 +9161,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003b0</UniqueId>
     </Properties>
   </Item>
-  <Item class="Lighting" referent="88">
+  <Item class="Lighting" referent="89">
     <Properties>
       <string name="Name">Lighting</string>
       <Color3 name="Ambient">
@@ -8998,7 +9216,7 @@ build()
       <string name="TimeOfDay">14:00:00</string>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bd</UniqueId>
     </Properties>
-    <Item class="Sky" referent="89">
+    <Item class="Sky" referent="90">
       <Properties>
         <string name="Name">Sky</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9045,7 +9263,7 @@ build()
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003cf</UniqueId>
       </Properties>
     </Item>
-    <Item class="SunRaysEffect" referent="90">
+    <Item class="SunRaysEffect" referent="91">
       <Properties>
         <string name="Name">SunRays</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9062,7 +9280,7 @@ build()
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d0</UniqueId>
       </Properties>
     </Item>
-    <Item class="Atmosphere" referent="91">
+    <Item class="Atmosphere" referent="92">
       <Properties>
         <string name="Name">Atmosphere</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9091,7 +9309,7 @@ build()
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d1</UniqueId>
       </Properties>
     </Item>
-    <Item class="BloomEffect" referent="92">
+    <Item class="BloomEffect" referent="93">
       <Properties>
         <string name="Name">Bloom</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9109,7 +9327,7 @@ build()
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d2</UniqueId>
       </Properties>
     </Item>
-    <Item class="DepthOfFieldEffect" referent="93">
+    <Item class="DepthOfFieldEffect" referent="94">
       <Properties>
         <string name="Name">DepthOfField</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9129,7 +9347,7 @@ build()
       </Properties>
     </Item>
   </Item>
-  <Item class="ProximityPromptService" referent="94">
+  <Item class="ProximityPromptService" referent="95">
     <Properties>
       <string name="Name">ProximityPromptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9146,7 +9364,7 @@ build()
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bf</UniqueId>
     </Properties>
   </Item>
-  <Item class="ReplicatedStorage" referent="95">
+  <Item class="ReplicatedStorage" referent="96">
     <Properties>
       <string name="Name">ReplicatedStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9159,7 +9377,7 @@ build()
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039a</UniqueId>
     </Properties>
-    <Item class="ModuleScript" referent="96">
+    <Item class="ModuleScript" referent="97">
       <Properties>
         <string name="Name">GameAudio</string>
         <BinaryString name="AttributesSerialize">AgAAABAAAABHYW1lQXVkaW9WZXJzaW9uBgAAAAAAABhADAAAAFNraWxsTGlicmFyeQIUAAAAZ2FtZS1hdWRpby9HYW1lQXVkaW8=</BinaryString>
@@ -9472,7 +9690,7 @@ end
 -- output: every client routes the sound into its own buses, so it is mixed and
 -- ducked like a client sound and heard once. Every client has a mixer
 -- because the install seeds a LocalScript that requires this module.
-local function route(player, bus, anchor)
+local function route(player, bus, anchor, range)
 	local emitter = nil
 	if anchor then
 		-- The old Sound API's fall-off (Inverse, full volume to 10 studs). Left unset, the
@@ -9480,7 +9698,7 @@ local function route(player, bus, anchor)
 		emitter = make("AudioEmitter", "GameAudioEmitter", anchor, {
 			AudioInteractionGroup = GROUP_PREFIX .. bus,
 			DistanceAttenuationMode = Enum.DistanceAttenuationMode.Inverse,
-			DistanceAttenuationBounds = NumberRange.new(10, 10000),
+			DistanceAttenuationBounds = NumberRange.new(range or 10, 10000),
 		})
 		wire(player, emitter)
 		if isClient then
@@ -9705,7 +9923,7 @@ function GameAudio.play(name, opts, extra)
 	player:SetAttribute("Bus", bus)
 	player:SetAttribute("Spatial", anchor ~= nil)
 	player.Parent = parentFor()
-	local emitter = route(player, bus, anchor)
+	local emitter = route(player, bus, anchor, opts.range)
 
 	local finished = false
 	local function forget()
@@ -9883,7 +10101,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef4</UniqueId>
       </Properties>
-      <Item class="Folder" referent="97">
+      <Item class="Folder" referent="98">
         <Properties>
           <string name="Name">Sounds</string>
           <BinaryString name="AttributesSerialize">AQAAAAwAAABTa2lsbExpYnJhcnkCFAAAAGdhbWUtYXVkaW8vR2FtZUF1ZGlv</BinaryString>
@@ -9907,7 +10125,7 @@ return GameAudio
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="98">
+    <Item class="Folder" referent="99">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9929,7 +10147,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">00000000000000000000000000000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="99">
+      <Item class="ModuleScript" referent="100">
         <Properties>
           <string name="Name">MapConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9963,7 +10181,7 @@ return GameAudio
           <UniqueId name="UniqueId">00142f146047d8e5cb1aebae00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="100">
+      <Item class="ModuleScript" referent="101">
         <Properties>
           <string name="Name">MapGenerator</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10590,7 +10808,7 @@ return MapGenerator
           <UniqueId name="UniqueId">5503e4f991b29adbcb1aebae00000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="101">
+      <Item class="ModuleScript" referent="102">
         <Properties>
           <string name="Name">Biomes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10859,7 +11077,7 @@ return {
           <UniqueId name="UniqueId">286265bb83654189cb1aec6500000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="102">
+      <Item class="ModuleScript" referent="103">
         <Properties>
           <string name="Name">BiomeLighting</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10998,7 +11216,7 @@ return {
           <UniqueId name="UniqueId">08d32f2c9d7974bfcb1b17ee00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="103">
+      <Item class="ModuleScript" referent="104">
         <Properties>
           <string name="Name">BiomeEventConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11054,7 +11272,7 @@ return BiomeEventConfig
           <UniqueId name="UniqueId">055babde60a4b44ccb1bdedf00000001</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="104">
+      <Item class="ModuleScript" referent="105">
         <Properties>
           <string name="Name">DecorKit</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11229,7 +11447,7 @@ return DecorKit
           <UniqueId name="UniqueId">3200d3dd81b09823cb1bdedf00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="105">
+      <Item class="ModuleScript" referent="106">
         <Properties>
           <string name="Name">SkyboxIds</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11265,7 +11483,7 @@ return DecorKit
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="106">
+    <Item class="Folder" referent="107">
       <Properties>
         <string name="Name">Slimes</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11287,7 +11505,7 @@ return DecorKit
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">03aa9f0ec8618fe7cb1b136600000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="107">
+      <Item class="ModuleScript" referent="108">
         <Properties>
           <string name="Name">SlimeKinds</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11350,7 +11568,7 @@ return {
           <UniqueId name="UniqueId">5ae7061df21fe645cb1b136600000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="108">
+      <Item class="ModuleScript" referent="109">
         <Properties>
           <string name="Name">SlimeMotion</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11460,7 +11678,7 @@ return SlimeMotion
           <UniqueId name="UniqueId">127739c49f5907b4cb1b136600000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="109">
+      <Item class="ModuleScript" referent="110">
         <Properties>
           <string name="Name">PetConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11591,7 +11809,7 @@ return PetConfig
           <UniqueId name="UniqueId">4b0e5b49d567e9dbcb1b207000000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="110">
+      <Item class="ModuleScript" referent="111">
         <Properties>
           <string name="Name">SlimeModel</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11899,7 +12117,7 @@ return SlimeModel
           <UniqueId name="UniqueId">79b8baa628af9bc9cb1b207000000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="111">
+      <Item class="ModuleScript" referent="112">
         <Properties>
           <string name="Name">SlimeVariants</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12039,7 +12257,7 @@ return Variants
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="112">
+    <Item class="Folder" referent="113">
       <Properties>
         <string name="Name">UI</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12061,7 +12279,7 @@ return Variants
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">05eef5a16d980e79cb1b1b7900000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="113">
+      <Item class="ModuleScript" referent="114">
         <Properties>
           <string name="Name">PolyArt</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12500,7 +12718,7 @@ return PolyArt
           <UniqueId name="UniqueId">433ef592880308dacb1b1b7900000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="114">
+      <Item class="ModuleScript" referent="115">
         <Properties>
           <string name="Name">BiomePalette</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12539,7 +12757,7 @@ return styles
           <UniqueId name="UniqueId">38e544bc360ab96acb1b1d6900000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="115">
+      <Item class="ModuleScript" referent="116">
         <Properties>
           <string name="Name">Motion</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12670,7 +12888,7 @@ return Motion
           <UniqueId name="UniqueId">1c730a41e8928220cb1bdb6000000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="116">
+      <Item class="ModuleScript" referent="117">
         <Properties>
           <string name="Name">PetCollection</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13019,7 +13237,7 @@ return PetCollection
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="117">
+    <Item class="Folder" referent="118">
       <Properties>
         <string name="Name">Weapons</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13041,7 +13259,7 @@ return PetCollection
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">3e8b32014bc4e31bcb1b286600000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="118">
+      <Item class="ModuleScript" referent="119">
         <Properties>
           <string name="Name">WeaponConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13115,7 +13333,7 @@ return WeaponConfig
           <UniqueId name="UniqueId">35681a9cce76fefbcb1b286600000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="119">
+      <Item class="ModuleScript" referent="120">
         <Properties>
           <string name="Name">WeaponModel</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13339,7 +13557,7 @@ return WeaponModel
           <UniqueId name="UniqueId">2289c7a147727ad7cb1b286600000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="120">
+      <Item class="ModuleScript" referent="121">
         <Properties>
           <string name="Name">WeaponAnimations</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13517,7 +13735,7 @@ return Animations
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="121">
+    <Item class="Folder" referent="122">
       <Properties>
         <string name="Name">Abilities</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13539,7 +13757,7 @@ return Animations
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">0ca0ff44b3b4121acb1bd75800000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="122">
+      <Item class="ModuleScript" referent="123">
         <Properties>
           <string name="Name">AbilityConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13622,7 +13840,7 @@ return AbilityConfig
         </Properties>
       </Item>
     </Item>
-    <Item class="ModuleScript" referent="123">
+    <Item class="ModuleScript" referent="124">
       <Properties>
         <string name="Name">Sfx</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13644,12 +13862,19 @@ local GameAudio = require(ReplicatedStorage:WaitForChild("GameAudio"))
 local SOUNDS = {
 	Swing = { id = 123796710194563, volume = 0.6, cooldown = 0 },
 	Hit = { id = 136811265205147, volume = 0.7, cooldown = 0.05 },
+	SlimeSplat = { id = 9120589933, volume = 0.45, cooldown = 0.06, pitch = 1, spread = 0.12 },
+	SlimeJump = { id = 18640055913, volume = 0.4, cooldown = 0.06, pitch = 1, spread = 0.12 },
 	CoinPickup = { id = 935658780, volume = 0.5, cooldown = 0.05 },
 	CoinBalance = { id = 607665037, volume = 0.5, cooldown = 0.05 },
 	Click = { id = 124993589864467, volume = 0.5, cooldown = 0.05, pitch = 1, spread = 0.04 },
 	Hover = { id = 124993589864467, volume = 0.25, cooldown = 0.05, pitch = 1.45, spread = 0.04 },
 	Close = { id = 124993589864467, volume = 0.5, cooldown = 0.05, pitch = 0.7, spread = 0.04 },
 }
+SOUNDS.Eruption = { id = 124118501165066, volume = 1, cooldown = 0.2, pitch = 1, spread = 0.08, range = 110 }
+SOUNDS.LavaBurn = { id = 115314740710185, volume = 0.6, cooldown = 0.35, pitch = 1, spread = 0.1 }
+SOUNDS.LavaBubble = { id = 318794788, volume = 0.3, cooldown = 0, pitch = 1, spread = 0, looped = true }
+SOUNDS.Rustle = { id = 100303349931924, volume = 0.7, cooldown = 0.1, pitch = 1, spread = 0.1 }
+SOUNDS.WaterSplash = { id = 126105529228330, volume = 0.7, cooldown = 0.1, pitch = 1, spread = 0.1 }
 local LOWEST, HIGHEST = 0.9, 1.12
 
 local Sfx = {}
@@ -13663,6 +13888,7 @@ for name, info in SOUNDS do
 	sound.Name = name
 	sound.SoundId = "rbxassetid://" .. info.id
 	sound.Volume = info.volume
+	sound.Looped = info.looped == true
 	templates[name] = sound
 	table.insert(list, sound)
 end
@@ -13676,7 +13902,7 @@ function Sfx.play(name, at)
 	local pitch = if info.pitch
 		then info.pitch * random:NextNumber(1 - info.spread, 1 + info.spread)
 		else random:NextNumber(LOWEST, HIGHEST)
-	GameAudio.play(templates[name], { at = at, pitch = pitch, cooldown = info.cooldown })
+	return GameAudio.play(templates[name], { at = at, pitch = pitch, cooldown = info.cooldown, range = info.range })
 end
 
 return Sfx
@@ -13686,8 +13912,101 @@ return Sfx
         <UniqueId name="UniqueId">5630387d5c78a9eecb1be51700000000</UniqueId>
       </Properties>
     </Item>
+    <Item class="Folder" referent="125">
+      <Properties>
+        <string name="Name">Upgrades</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">65180f6a114bb911cb1c3f2300000000</UniqueId>
+      </Properties>
+      <Item class="ModuleScript" referent="126">
+        <Properties>
+          <string name="Name">UpgradeConfig</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local rgb = Color3.fromRGB
+
+local UpgradeConfig = {
+	MaxLevel = 10,
+	List = {
+		{ id = "WalkSpeed", name = "Walk Speed", base = 16, step = 1, price = 40, format = "%.0f", color = rgb(130, 210, 255) },
+		{ id = "JumpHeight", name = "Jump Height", base = 7.2, step = 0.5, price = 40, format = "%.1f", color = rgb(160, 235, 150) },
+		{ id = "Damage", name = "Damage", base = 1, step = 0.1, price = 100, format = "%.1fx", color = rgb(255, 140, 130) },
+		{ id = "Health", name = "Health", base = 100, step = 10, price = 60, format = "%.0f", color = rgb(255, 110, 140) },
+		{ id = "PetSpeed", name = "Pet Speed", base = 1, step = 0.05, price = 50, format = "%.2fx", color = rgb(150, 190, 255) },
+		{ id = "PetDamage", name = "Pet Damage", base = 1, step = 0.1, price = 75, format = "%.1fx", color = rgb(255, 180, 110) },
+		{ id = "PetDodge", name = "Pet Dodge", base = 0, step = 3, price = 60, format = "%.0f%%", color = rgb(214, 170, 255) },
+		{ id = "PetHealth", name = "Pet Health", base = 1, step = 0.1, price = 60, format = "%.1fx", color = rgb(255, 150, 190) },
+	},
+}
+
+function UpgradeConfig.get(id)
+	for _, upgrade in UpgradeConfig.List do
+		if upgrade.id == id then
+			return upgrade
+		end
+	end
+	return nil
+end
+
+function UpgradeConfig.attribute(id)
+	return "Upgrade_" .. id
+end
+
+function UpgradeConfig.level(player, id)
+	return math.clamp(player:GetAttribute(UpgradeConfig.attribute(id)) or 0, 0, UpgradeConfig.MaxLevel)
+end
+
+function UpgradeConfig.valueAt(upgrade, level)
+	return upgrade.base + upgrade.step * level
+end
+
+function UpgradeConfig.value(player, id)
+	return UpgradeConfig.valueAt(UpgradeConfig.get(id), UpgradeConfig.level(player, id))
+end
+
+function UpgradeConfig.cost(upgrade, level)
+	return upgrade.price * level
+end
+
+function UpgradeConfig.damage(player, amount)
+	return math.floor(amount * UpgradeConfig.value(player, "Damage") + 0.5)
+end
+
+return UpgradeConfig
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">2fc0933ac0cba3c1cb1c3f2300000003</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
   </Item>
-  <Item class="ServerScriptService" referent="124">
+  <Item class="ServerScriptService" referent="127">
     <Properties>
       <string name="Name">ServerScriptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13701,7 +14020,7 @@ return Sfx
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039b</UniqueId>
     </Properties>
-    <Item class="Folder" referent="125">
+    <Item class="Folder" referent="128">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13723,7 +14042,7 @@ return Sfx
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">1c5aece9093a687dcb1aebae00000000</UniqueId>
       </Properties>
-      <Item class="Script" referent="126">
+      <Item class="Script" referent="129">
         <Properties>
           <string name="Name">Lighting</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13799,7 +14118,7 @@ game:GetService("ReplicatedStorage"):SetAttribute("LightingReady", true)
           <UniqueId name="UniqueId">3c45fc52de93acbecb1aebae00000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="127">
+      <Item class="Script" referent="130">
         <Properties>
           <string name="Name">MapServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14179,7 +14498,7 @@ end
           <UniqueId name="UniqueId">2b69c4014e2aaea5cb1aebae00000005</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="128">
+      <Item class="ModuleScript" referent="131">
         <Properties>
           <string name="Name">BiomeEvents</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14305,7 +14624,7 @@ return BiomeEvents
           <UniqueId name="UniqueId">6c8070aa8852ea04cb1bdedf00000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="129">
+      <Item class="ModuleScript" referent="132">
         <Properties>
           <string name="Name">ProgressStore</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14469,7 +14788,7 @@ return ProgressStore
           <UniqueId name="UniqueId">754174840bb5e882cb1bdf9800000001</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="130">
+      <Item class="ModuleScript" referent="133">
         <Properties>
           <string name="Name">Gates</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14581,7 +14900,7 @@ return Gates
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="131">
+    <Item class="Folder" referent="134">
       <Properties>
         <string name="Name">Slimes</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14603,7 +14922,7 @@ return Gates
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">5f7c2777bb0d66f7cb1b136600000001</UniqueId>
       </Properties>
-      <Item class="Script" referent="132">
+      <Item class="Script" referent="135">
         <Properties>
           <string name="Name">SlimeServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14639,6 +14958,7 @@ local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
 local Variants = require(Slimes:WaitForChild("SlimeVariants"))
 
 local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
+local Upgrades = require(game:GetService("ReplicatedStorage"):WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
 local WeaponAnimations = require(ReplicatedStorage.Weapons:WaitForChild("WeaponAnimations"))
 
 while not ReplicatedStorage:GetAttribute("MapSeed") do
@@ -15193,7 +15513,7 @@ attack.OnServerEvent:Connect(function(player, id)
 		return
 	end
 	lastAttack[player] = math.max(allowed, now) + 1 / stats.speed - 0.03
-	parry[player] = { expires = now + PARRY_TIME, range = stats.range + 5, damage = stats.damage }
+	parry[player] = { expires = now + PARRY_TIME, range = stats.range + 5, damage = Upgrades.damage(player, stats.damage) }
 
 	local list = swings[player] or {}
 	swings[player] = list
@@ -15243,7 +15563,7 @@ report.OnServerEvent:Connect(function(player, id, claimed)
 			count += 1
 			config:SetAttribute("WeaponHitBy", player.UserId)
 			config:SetAttribute("WeaponHit", workspace:GetServerTimeNow())
-			local amount = stats.damage
+			local amount = Upgrades.damage(player, stats.damage)
 			if rng:NextNumber() < CRIT_CHANCE then
 				amount = math.floor(amount * CRIT_POWER)
 				config:SetAttribute("CritBy", player.UserId)
@@ -15872,7 +16192,7 @@ end
           <UniqueId name="UniqueId">2b8059d270093f97cb1b136600000005</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="133">
+      <Item class="ModuleScript" referent="136">
         <Properties>
           <string name="Name">Hearts</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -15941,11 +16261,11 @@ return Hearts
 ]]></string>
           <int64 name="SourceAssetId">-1</int64>
           <BinaryString name="Tags"></BinaryString>
-          <UniqueId name="UniqueId">352fb3049fc7b0c4cb1c390200000001</UniqueId>
+          <UniqueId name="UniqueId">521878c57ca5742ecb1c39ae00000001</UniqueId>
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="134">
+    <Item class="Folder" referent="137">
       <Properties>
         <string name="Name">Coins</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -15967,7 +16287,7 @@ return Hearts
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">30fd29ac379e5e80cb1b1f7c00000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="135">
+      <Item class="ModuleScript" referent="138">
         <Properties>
           <string name="Name">CoinService</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -16168,7 +16488,7 @@ return CoinService
           <UniqueId name="UniqueId">3c3c21d9024e0fa2cb1b1f7c00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="136">
+      <Item class="ModuleScript" referent="139">
         <Properties>
           <string name="Name">ComboService</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -16251,7 +16571,7 @@ return ComboService
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="137">
+    <Item class="Folder" referent="140">
       <Properties>
         <string name="Name">Pets</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -16273,7 +16593,7 @@ return ComboService
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7993b3548666b5b9cb1b207000000000</UniqueId>
       </Properties>
-      <Item class="Script" referent="138">
+      <Item class="Script" referent="141">
         <Properties>
           <string name="Name">PetServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -16565,7 +16885,7 @@ end)
           <UniqueId name="UniqueId">056044dce99f3d38cb1b207000000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="139">
+      <Item class="ModuleScript" referent="142">
         <Properties>
           <string name="Name">PetCombat</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -16587,6 +16907,7 @@ local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
 local PetConfig = require(Slimes:WaitForChild("PetConfig"))
 local PetState = require(script.Parent:WaitForChild("PetState"))
+local Upgrades = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
 
 local HUNT = 22
 local REACH = 9
@@ -16644,6 +16965,16 @@ local function sync(pet)
 	pet.config:SetAttribute("Dead", pet.state.dead)
 end
 
+local function fortify(player, state)
+	local max = math.floor(state.base * Upgrades.value(player, "PetHealth") + 0.5)
+	if state.max == max then
+		return false
+	end
+	state.health = math.floor(state.health * max / state.max + 0.5)
+	state.max = max
+	return true
+end
+
 local function create(player, root, value, segment)
 	states[player] = states[player] or {}
 	local list, seen = {}, {}
@@ -16668,8 +16999,11 @@ local function create(player, root, value, segment)
 				state.max = math.floor(state.max * size.health * group.health)
 				state.health = state.max
 				state.damage *= size.damage * group.damage
+				state.base = state.max
 				states[player][key] = state
 			end
+
+			fortify(player, state)
 
 			local config = Instance.new("Configuration")
 			config.Name = "Pet"
@@ -16725,7 +17059,7 @@ local function hurt(pet, amount)
 end
 
 -- bounce away from a slime that is too close, staying near the owner
-local function retreat(pet, root, from, now, world)
+local function retreat(pet, root, from, now, world, dodge)
 	if now < pet.nextRetreat then
 		return false
 	end
@@ -16746,7 +17080,7 @@ local function retreat(pet, root, from, now, world)
 		local spot = from + direction * RETREAT
 		local floor = world.ground(spot.X, spot.Z)
 		if floor and math.abs(floor.Y - from.Y) < 6 and flat(floor - root.Position).Magnitude < 35 then
-			pet.nextRetreat = now + RETREAT_COOLDOWN
+			pet.nextRetreat = now + RETREAT_COOLDOWN * (1 - dodge * 1.5)
 			hop(pet, floor, 0, 0.35, 4.5, true)
 			return true
 		end
@@ -16756,7 +17090,8 @@ end
 
 local function move(pet, player, root, now, world)
 	local from = pet.config:GetAttribute("To")
-	local speed = pet.speed
+	local speed = pet.speed * Upgrades.value(player, "PetSpeed")
+	local power = Upgrades.value(player, "PetDamage")
 	local cooldown = (COOLDOWNS[pet.variant] or COOLDOWNS.Normal) / speed
 
 	local strike = pet.strike
@@ -16786,7 +17121,7 @@ local function move(pet, player, root, now, world)
 
 	local goal, target = home, nil
 	if not pet.state.dead then
-		if retreat(pet, root, from, now, world) then
+		if retreat(pet, root, from, now, world, Upgrades.value(player, "PetDodge") / 100) then
 			return
 		end
 		local best = if pet.variant == "Spitter" then SPIT_RANGE else HUNT
@@ -16808,7 +17143,7 @@ local function move(pet, player, root, now, world)
 			local aim = goal + Vector3.new(0, target.radius * 0.6, 0)
 			if now >= pet.nextAttack and world.clear(origin, aim) then
 				pet.nextAttack = now + cooldown
-				world.petSpit(origin, aim, (aim - origin).Magnitude / SPIT_SPEED, target, pet.state.damage, player, pet.color)
+				world.petSpit(origin, aim, (aim - origin).Magnitude / SPIT_SPEED, target, pet.state.damage * power, player, pet.color)
 			end
 			-- shoot from beside the owner rather than charging in
 			goal, target = home, nil
@@ -16823,7 +17158,7 @@ local function move(pet, player, root, now, world)
 			local toward = if distance > 0.1 then flat(offset).Unit else Vector3.zero
 			local impact = goal - toward * target.radius * 0.6
 			hop(pet, impact, 0.08 / speed, (if bouncer then 0.4 else 0.26) / speed, if bouncer then 7 else 3)
-			pet.strike = { slime = target, origin = from, damage = pet.state.damage * (if bouncer then 1.4 else 1) }
+			pet.strike = { slime = target, origin = from, damage = pet.state.damage * power * (if bouncer then 1.4 else 1) }
 		end
 		return
 	end
@@ -16852,6 +17187,9 @@ function PetCombat.foes(now)
 					radius = pet.radius,
 					root = { Position = position, AssemblyLinearVelocity = Vector3.zero, Parent = pet.config },
 					hurt = function(amount)
+						if math.random() * 100 < Upgrades.value(player, "PetDodge") then
+							return
+						end
 						hurt(pet, amount)
 					end,
 				})
@@ -16898,6 +17236,9 @@ function PetCombat.step(targets, now, world)
 
 		for _, pet in ipairs(members) do
 			pet.segment = segment
+			if fortify(player, pet.state) then
+				pet.config:SetAttribute("MaxHealth", pet.state.max)
+			end
 			if pet.state.health ~= pet.config:GetAttribute("Health") then
 				sync(pet)
 			end
@@ -16934,7 +17275,7 @@ return PetCombat
           <UniqueId name="UniqueId">0b234df6be39a79acb1b27bd00000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="140">
+      <Item class="ModuleScript" referent="143">
         <Properties>
           <string name="Name">PetState</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -16981,7 +17322,7 @@ return PetState
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="141">
+    <Item class="Folder" referent="144">
       <Properties>
         <string name="Name">Weapons</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17003,7 +17344,7 @@ return PetState
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">29c25e3ac98847c2cb1b286600000001</UniqueId>
       </Properties>
-      <Item class="Script" referent="142">
+      <Item class="Script" referent="145">
         <Properties>
           <string name="Name">WeaponServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17198,7 +17539,7 @@ end)
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="143">
+    <Item class="Folder" referent="146">
       <Properties>
         <string name="Name">Abilities</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17220,7 +17561,7 @@ end)
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">3f2311db564b8ef8cb1bd75800000001</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="144">
+      <Item class="ModuleScript" referent="147">
         <Properties>
           <string name="Name">AbilityCombat</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17239,6 +17580,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Abilities"):WaitForChild("AbilityConfig"))
 local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
+
+local Upgrades = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
 
 local use = Instance.new("RemoteEvent")
 use.Name = "UseAbility"
@@ -17291,14 +17634,14 @@ function casts.Shockwave(player, character, root, humanoid, ability, level, now)
 		end
 	end
 	for _, slime in hits do
-		world.damage(slime, ability.amount[level], root.Position, player, ability.knock[level])
+		world.damage(slime, Upgrades.damage(player, ability.amount[level]), root.Position, player, ability.knock[level])
 	end
 	effect:FireAllClients("Shockwave", root.Position, radius, player)
 	return true
 end
 
 function casts.Fire(player, character, root, humanoid, ability, level, now)
-	character:SetAttribute("FireDamage", ability.amount[level])
+	character:SetAttribute("FireDamage", Upgrades.damage(player, ability.amount[level]))
 	character:SetAttribute("FireUntil", now + ability.duration[level])
 	return true
 end
@@ -17394,7 +17737,7 @@ return AbilityCombat
           <UniqueId name="UniqueId">40681e42eb164be3cb1bd75800000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="145">
+      <Item class="Script" referent="148">
         <Properties>
           <string name="Name">AbilityServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17582,7 +17925,7 @@ end)
         </Properties>
       </Item>
     </Item>
-    <Item class="Script" referent="146">
+    <Item class="Script" referent="149">
       <Properties>
         <string name="Name">PlayerStatus</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17627,8 +17970,205 @@ end
         <UniqueId name="UniqueId">0dadfce36835ff04cb1bfc4b00000000</UniqueId>
       </Properties>
     </Item>
+    <Item class="Folder" referent="150">
+      <Properties>
+        <string name="Name">Upgrades</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">5a6735191b47fdf8cb1c3f2300000001</UniqueId>
+      </Properties>
+      <Item class="Script" referent="151">
+        <Properties>
+          <string name="Name">UpgradeServer</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local CoinService = require(ServerScriptService:WaitForChild("Coins"):WaitForChild("CoinService"))
+local Config = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
+
+local storeOk, store = pcall(function()
+	return DataStoreService:GetDataStore("PlayerUpgrades_v1")
+end)
+if not storeOk then
+	store = nil
+end
+
+local buy = Instance.new("RemoteFunction")
+buy.Name = "BuyUpgrade"
+buy.Parent = ReplicatedStorage
+
+local sessions = {}
+
+local function move(player, humanoid)
+	local speed = Config.value(player, "WalkSpeed")
+	local base = humanoid:GetAttribute("BaseSpeed")
+	if base then
+		humanoid.WalkSpeed *= speed / base
+		humanoid:SetAttribute("BaseSpeed", speed)
+	else
+		humanoid.WalkSpeed = speed
+	end
+	humanoid.UseJumpPower = false
+	humanoid.JumpHeight = Config.value(player, "JumpHeight")
+	local health = Config.value(player, "Health")
+	if humanoid.MaxHealth ~= health then
+		local share = humanoid.Health / humanoid.MaxHealth
+		humanoid.MaxHealth = health
+		humanoid.Health = health * share
+	end
+end
+
+local function apply(player)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		move(player, humanoid)
+	end
+end
+
+local function publish(player, session)
+	for _, upgrade in Config.List do
+		player:SetAttribute(Config.attribute(upgrade.id), session.levels[upgrade.id] or 0)
+	end
+	apply(player)
+end
+
+local function save(player)
+	local session = sessions[player]
+	if not session or not store or not session.dirty then
+		return
+	end
+	session.dirty = false
+	local ok, problem = pcall(function()
+		store:UpdateAsync("p" .. player.UserId, function(old)
+			local levels = old and old.levels or {}
+			for id, level in session.levels do
+				levels[id] = math.max(levels[id] or 0, level)
+			end
+			return { levels = levels }
+		end)
+	end)
+	if not ok then
+		session.dirty = true
+		warn("Upgrade save failed: " .. tostring(problem))
+	end
+end
+
+local function join(player)
+	if sessions[player] then
+		return
+	end
+	local session = { levels = {}, loaded = not store }
+	sessions[player] = session
+	player.CharacterAdded:Connect(function(character)
+		character:WaitForChild("Humanoid")
+		if not player:HasAppearanceLoaded() then
+			player.CharacterAppearanceLoaded:Wait()
+		end
+		apply(player)
+	end)
+	publish(player, session)
+	local attempt = 0
+	while not session.loaded and player.Parent do
+		attempt += 1
+		local ok, data = pcall(function()
+			return store:GetAsync("p" .. player.UserId)
+		end)
+		if ok then
+			session.levels = data and data.levels or {}
+			session.loaded = true
+			publish(player, session)
+		else
+			task.wait(math.min(attempt * 2, 30))
+		end
+	end
+end
+
+buy.OnServerInvoke = function(player, id)
+	local session = sessions[player]
+	local upgrade = type(id) == "string" and Config.get(id)
+	if not upgrade then
+		return false, "Unknown upgrade"
+	end
+	if not session or not session.loaded then
+		return false, "Please wait"
+	end
+	local level = (session.levels[id] or 0) + 1
+	if level > Config.MaxLevel then
+		return false, "Max level"
+	end
+	if not CoinService.spend(player, Config.cost(upgrade, level)) then
+		return false, "Not enough coins"
+	end
+	session.levels[id] = level
+	session.dirty = true
+	publish(player, session)
+	task.spawn(save, player)
+	return true
+end
+
+Players.PlayerAdded:Connect(join)
+Players.PlayerRemoving:Connect(function(player)
+	save(player)
+	sessions[player] = nil
+end)
+for _, player in Players:GetPlayers() do
+	task.spawn(join, player)
+end
+
+task.spawn(function()
+	while true do
+		task.wait(60)
+		for player in sessions do
+			task.spawn(save, player)
+		end
+	end
+end)
+
+game:BindToClose(function()
+	for player in sessions do
+		save(player)
+	end
+end)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">2df31be85c5e2e14cb1c3f2300000004</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
   </Item>
-  <Item class="ServerStorage" referent="147">
+  <Item class="ServerStorage" referent="152">
     <Properties>
       <string name="Name">ServerStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17641,7 +18181,7 @@ end
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039c</UniqueId>
     </Properties>
-    <Item class="Folder" referent="148">
+    <Item class="Folder" referent="153">
       <Properties>
         <string name="Name">.build</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17663,7 +18203,7 @@ end
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef1</UniqueId>
       </Properties>
-      <Item class="Script" referent="149">
+      <Item class="Script" referent="154">
         <Properties>
           <string name="Name">notes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17688,7 +18228,7 @@ end
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef2</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="150">
+      <Item class="Script" referent="155">
         <Properties>
           <string name="Name">task</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17714,7 +18254,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       </Item>
     </Item>
   </Item>
-  <Item class="ServiceVisibilityService" referent="151">
+  <Item class="ServiceVisibilityService" referent="156">
     <Properties>
       <string name="Name">ServiceVisibilityService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17730,7 +18270,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <BinaryString name="VisibleServices"><![CDATA[AQAAAAIQAAAAVm9pY2VDaGF0U2VydmljZQ==]]></BinaryString>
     </Properties>
   </Item>
-  <Item class="Teams" referent="152">
+  <Item class="Teams" referent="157">
     <Properties>
       <string name="Name">Teams</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17744,7 +18284,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c0</UniqueId>
     </Properties>
   </Item>
-  <Item class="TestService" referent="153">
+  <Item class="TestService" referent="158">
     <Properties>
       <string name="Name">TestService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17767,7 +18307,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c1</UniqueId>
     </Properties>
   </Item>
-  <Item class="UGCAvatarService" referent="154">
+  <Item class="UGCAvatarService" referent="159">
     <Properties>
       <string name="Name">UGCAvatarService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17781,7 +18321,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c2</UniqueId>
     </Properties>
   </Item>
-  <Item class="VideoService" referent="155">
+  <Item class="VideoService" referent="160">
     <Properties>
       <string name="Name">VideoService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17795,7 +18335,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003e7</UniqueId>
     </Properties>
   </Item>
-  <Item class="VoiceChatService" referent="156">
+  <Item class="VoiceChatService" referent="161">
     <Properties>
       <string name="Name">VoiceChatService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17813,7 +18353,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <token name="UseAudioApi">2</token>
     </Properties>
   </Item>
-  <Item class="BranchService" referent="157">
+  <Item class="BranchService" referent="162">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17829,7 +18369,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000edd</UniqueId>
     </Properties>
   </Item>
-  <Item class="PermissionsService" referent="158">
+  <Item class="PermissionsService" referent="163">
     <Properties>
       <string name="Name">PermissionsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>

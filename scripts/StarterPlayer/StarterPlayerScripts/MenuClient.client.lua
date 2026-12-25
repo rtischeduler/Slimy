@@ -161,11 +161,11 @@ function builders.Trade(body)
 end
 
 function builders.Shop(body)
-	local card = panelImage(150, 220, SLOT_COLOR, 18, 41)
+	local card = panelImage(150, 150, SLOT_COLOR, 18, 41)
 	for column = 0, 2 do
 		local panel = theme("slot", art("ImageLabel", body, card, SLOT_COLOR, {
-			Position = UDim2.fromOffset(20 + column * 165, 16),
-			Size = UDim2.fromOffset(150, 220),
+			Position = UDim2.fromOffset(20 + column * 165, 12),
+			Size = UDim2.fromOffset(150, 150),
 		}))
 		if column == 0 then
 			panel.Name = "PetsSlot"
@@ -175,6 +175,12 @@ function builders.Shop(body)
 			panel.Name = "AbilitiesSlot"
 		end
 	end
+	local wide = panelImage(480, 132, SLOT_COLOR, 18, 43)
+	theme("slot", art("ImageLabel", body, wide, SLOT_COLOR, {
+		Name = "UpgradesSlot",
+		Position = UDim2.fromOffset(20, 176),
+		Size = UDim2.fromOffset(480, 132),
+	}))
 end
 
 local Config = require(ReplicatedStorage.Map:WaitForChild("MapConfig"))
