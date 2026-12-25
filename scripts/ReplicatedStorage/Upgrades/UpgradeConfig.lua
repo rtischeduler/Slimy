@@ -11,6 +11,7 @@ local UpgradeConfig = {
 		{ id = "PetDamage", name = "Pet Damage", base = 1, step = 0.1, price = 75, format = "%.1fx", color = rgb(255, 180, 110) },
 		{ id = "PetDodge", name = "Pet Dodge", base = 0, step = 3, price = 60, format = "%.0f%%", color = rgb(214, 170, 255) },
 		{ id = "PetHealth", name = "Pet Health", base = 1, step = 0.1, price = 60, format = "%.1fx", color = rgb(255, 150, 190) },
+		{ id = "CoinMagnet", name = "Coin Magnet", base = 1, step = 0.2, price = 50, format = "%.1fx", color = rgb(255, 215, 90) },
 	},
 }
 

@@ -213,7 +213,7 @@ local function setupInventory()
 			end
 			for index = 1, Config.SlotCount do
 				local equipped = slots[index] == ability.id
-				local button = box("TextButton", card, UDim2.fromOffset(6 + (index - 1) * 76, 134), UDim2.fromOffset(72, 30), if equipped then rgb(84, 170, 240) else rgb(84, 70, 110))
+				local button = box("TextButton", card, UDim2.fromOffset(6 + (index - 1) * 51, 134), UDim2.fromOffset(46, 30), if equipped then rgb(84, 170, 240) else rgb(84, 70, 110))
 				label(button, `Slot {index}`, UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 22))
 				button.Activated:Connect(function()
 					bumped = ability.id
@@ -229,9 +229,12 @@ local bar = make("Frame", menus, {
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 1),
 	Position = UDim2.new(0.5, 0, 1, -14),
-	Size = UDim2.fromOffset(160, 74),
+	Size = UDim2.fromOffset(240, 74),
 })
 local barScale = make("UIScale", bar, {})
+-- stretches the three buttons to the 300 width of the health bars above
+local FIT = 300 / 240
+barScale.Scale = FIT
 bar.Position = UDim2.new(0.5, 0, 1, 110)
 Motion.tween(bar, { Position = UDim2.new(0.5, 0, 1, -14) }, TweenInfo.new(0.7, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, 0.4))
 
@@ -239,7 +242,7 @@ local function fit()
 	local camera = workspace.CurrentCamera
 	if camera then
 		local viewport = camera.ViewportSize
-		barScale.Scale = math.clamp(math.min(viewport.X / 720, viewport.Y / 620), 0.65, 1.25)
+		barScale.Scale = FIT * math.clamp(math.min(viewport.X / 720, viewport.Y / 620), 0.65, 1.25)
 	end
 end
 if workspace.CurrentCamera then
@@ -271,6 +274,17 @@ local function predict(id, ability, level)
 		return
 	end
 	if id == "Heal" and humanoid.Health >= humanoid.MaxHealth then
+		local hurt = false
+		local pets = workspace:FindFirstChild("Pets")
+		for _, pet in if pets then pets:GetChildren() else {} do
+			if pet:GetAttribute("Owner") == player.UserId and not pet:GetAttribute("Dead") and pet:GetAttribute("Health") < pet:GetAttribute("MaxHealth") then
+				hurt = true
+			end
+		end
+		if not hurt then
+			return
+		end
+		predictions[id] = { sent = os.clock(), ready = now + ability.cooldown[level] }
 		return
 	end
 	predictions[id] = { sent = os.clock(), ready = now + ability.cooldown[level] }
@@ -307,7 +321,7 @@ end
 
 for index = 1, Config.SlotCount do
 	local button = make("ImageButton", bar, {
-		Position = UDim2.fromOffset((index - 1) * 86, 0),
+		Position = UDim2.fromOffset((index - 1) * 83, 0),
 		Size = UDim2.fromOffset(74, 74),
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
@@ -338,8 +352,10 @@ end
 local keys = {
 	[Enum.KeyCode.One] = 1,
 	[Enum.KeyCode.Two] = 2,
+	[Enum.KeyCode.Three] = 3,
 	[Enum.KeyCode.ButtonX] = 1,
 	[Enum.KeyCode.ButtonY] = 2,
+	[Enum.KeyCode.ButtonL1] = 3,
 }
 UserInputService.InputBegan:Connect(function(input, processed)
 	if not processed and keys[input.KeyCode] then
@@ -528,7 +544,13 @@ for _, face in faces do
 end
 
 function playCast(kind, position, radius)
-	if kind == "Heal" then
+	if kind == "PetHeal" then
+		burst(position - Vector3.yAxis, 10, 2, LEAVES, 0.4, -6)
+	elseif kind == "PetShockwave" then
+		local ground = position - Vector3.yAxis * 2.4
+		burst(ground, 10, radius * 1.3, STONES, 0.55, 30)
+		makeWave(ground, radius, STONES[1], 0, 0.35)
+	elseif kind == "Heal" then
 		burst(position - Vector3.yAxis * 2, 24, 3, LEAVES, 0.55, -6)
 	elseif kind == "Shockwave" then
 		local ground = position - Vector3.yAxis * 2.4
@@ -586,9 +608,18 @@ local function dropBubble(character)
 	bubbles[character] = nil
 end
 
+-- `character` is a player's character or a pet's configuration
 local function shieldEffect(character, now, dt)
-	local root = character:FindFirstChild("HumanoidRootPart")
-	local active = root and (character:GetAttribute("ShieldUntil") or 0) > now
+	local position, radius = nil, 4.2
+	if character:IsA("Configuration") then
+		local size = character:GetAttribute("Scale")
+		position = SlimeMotion.sample(character, now) + Vector3.yAxis * 2.2 * size
+		radius = 3.8 * size
+	else
+		local root = character:FindFirstChild("HumanoidRootPart")
+		position = root and root.Position
+	end
+	local active = position and not character:GetAttribute("Dead") and (character:GetAttribute("ShieldUntil") or 0) > now
 	local bubble = bubbles[character]
 	if not active and not bubble then
 		return
@@ -603,14 +634,14 @@ local function shieldEffect(character, now, dt)
 	end
 	bubble.age += dt
 	bubble.leaving = if active then 0 else bubble.leaving + dt
-	if not root or bubble.leaving >= 0.3 then
+	if not position or bubble.leaving >= 0.3 then
 		dropBubble(character)
 		return
 	end
 	local grow = TweenService:GetValue(math.min(bubble.age / 0.45, 1), Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	local shrink = 1 - TweenService:GetValue(bubble.leaving / 0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-	local scale = math.max((4.2 + 0.12 * math.sin(now * 5)) * grow * shrink, 0.05)
-	local center = CFrame.new(root.Position) * CFrame.Angles(0, now * 0.8, 0)
+	local scale = math.max((radius + 0.12 * math.sin(now * 5)) * grow * shrink, 0.05)
+	local center = CFrame.new(position) * CFrame.Angles(0, now * 0.8, 0)
 	for index, part in bubble.parts do
 		local piece = shell[index]
 		part.Size = Vector3.new(0.05, piece.size.Y * scale, piece.size.Z * scale)
@@ -636,6 +667,20 @@ RunService.RenderStepped:Connect(function(dt)
 		if other.Character then
 			weaponEffects(other.Character, now, emitting)
 			shieldEffect(other.Character, now, dt)
+		end
+	end
+	local pets = workspace:FindFirstChild("Pets")
+	for _, pet in if pets then pets:GetChildren() else {} do
+		shieldEffect(pet, now, dt)
+		-- pets burn with their owner's Fire Blade
+		local owner = Players:GetPlayerByUserId(pet:GetAttribute("Owner"))
+		local character = owner and owner.Character
+		if emitting and character and not pet:GetAttribute("Dead") and (character:GetAttribute("FireUntil") or 0) > now then
+			local scale = pet:GetAttribute("Scale")
+			local position = SlimeMotion.sample(pet, now)
+			if (position - camera.CFrame.Position).Magnitude < 150 then
+				flame(position + Vector3.yAxis * 2.4 * scale, 2 * scale, 0.45)
+			end
 		end
 	end
 	for character in bubbles do

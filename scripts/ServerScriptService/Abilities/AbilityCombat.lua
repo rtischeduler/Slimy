@@ -14,6 +14,11 @@ local effect = Instance.new("RemoteEvent")
 effect.Name = "AbilityEffect"
 effect.Parent = ReplicatedStorage
 
+local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
+
+-- each pet's shockwave, compared with the player's
+local PET_WAVE = 0.6
+
 local AbilityCombat = {}
 
 local world = nil
@@ -29,18 +34,28 @@ end
 
 local casts = {}
 
-function casts.Heal(player, character, root, humanoid, ability, level)
-	if humanoid.Health >= humanoid.MaxHealth then
-		return false
+function casts.Heal(player, character, root, humanoid, ability, level, now)
+	local healed = false
+	if humanoid.Health < humanoid.MaxHealth then
+		humanoid.Health = math.min(humanoid.Health + ability.amount[level], humanoid.MaxHealth)
+		effect:FireAllClients("Heal", root.Position, 4, player)
+		healed = true
 	end
-	humanoid.Health = math.min(humanoid.Health + ability.amount[level], humanoid.MaxHealth)
-	effect:FireAllClients("Heal", root.Position, 4, player)
-	return true
+	for _, entry in PetCombat.living(player, now) do
+		if PetCombat.heal(entry.pet, ability.amount[level]) then
+			effect:FireAllClients("PetHeal", entry.position + Vector3.new(0, 1.5, 0), 3)
+			healed = true
+		end
+	end
+	return healed
 end
 
 function casts.Shield(player, character, root, humanoid, ability, level, now)
 	character:SetAttribute("ShieldHealth", ability.amount[level])
 	character:SetAttribute("ShieldUntil", now + ability.duration[level])
+	for _, entry in PetCombat.living(player, now) do
+		PetCombat.shield(entry.pet, ability.amount[level], now + ability.duration[level])
+	end
 	return true
 end
 
@@ -48,18 +63,32 @@ function casts.Shockwave(player, character, root, humanoid, ability, level, now)
 	if not world then
 		return false
 	end
-	local radius = ability.radius[level]
-	local hits = {}
-	for slime in world.alive do
-		local offset = SlimeMotion.sample(slime.config, now) - root.Position
-		if Vector3.new(offset.X, 0, offset.Z).Magnitude - slime.radius < radius and math.abs(offset.Y) < 10 then
-			table.insert(hits, slime)
+	local function wave(center, radius, amount, knock)
+		local hits = {}
+		for slime in world.alive do
+			local offset = SlimeMotion.sample(slime.config, now) - center
+			if Vector3.new(offset.X, 0, offset.Z).Magnitude - slime.radius < radius and math.abs(offset.Y) < 10 then
+				table.insert(hits, slime)
+			end
+		end
+		for _, slime in hits do
+			-- an earlier wave may have finished it off
+			if world.alive[slime] then
+				world.damage(slime, amount, center, player, knock)
+			end
 		end
 	end
-	for _, slime in hits do
-		world.damage(slime, Upgrades.damage(player, ability.amount[level]), root.Position, player, ability.knock[level])
-	end
+	local radius, knock = ability.radius[level], ability.knock[level]
+	local amount = Upgrades.damage(player, ability.amount[level])
+	wave(root.Position, radius, amount, knock)
 	effect:FireAllClients("Shockwave", root.Position, radius, player)
+	-- one extra shockwave's damage, split evenly among the living pets
+	local helpers = PetCombat.living(player, now)
+	for _, entry in helpers do
+		local center = entry.position + Vector3.new(0, 2.4, 0)
+		wave(center, radius * PET_WAVE, amount / #helpers, knock * PET_WAVE)
+		effect:FireAllClients("PetShockwave", center, radius * PET_WAVE)
+	end
 	return true
 end
 
@@ -70,7 +99,7 @@ function casts.Fire(player, character, root, humanoid, ability, level, now)
 end
 
 use.OnServerEvent:Connect(function(player, slot)
-	if (slot ~= 1 and slot ~= 2) or player:GetAttribute("Paused") then
+	if not table.find({ 1, 2, 3 }, slot) or player:GetAttribute("Paused") then
 		return
 	end
 	local id = Config.slots(player)[slot]

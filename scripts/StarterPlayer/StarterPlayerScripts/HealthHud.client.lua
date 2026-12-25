@@ -87,7 +87,7 @@ while true do
 		-- the same scale the hotbar uses, so the two never overlap
 		local viewport = camera.ViewportSize
 		scale.Scale = math.clamp(math.min(viewport.X / 720, viewport.Y / 620), 0.65, 1.25)
-		holder.Position = UDim2.new(0.5, 0, 1, -(14 + 74 * scale.Scale + 8))
+		holder.Position = UDim2.new(0.5, 0, 1, -(14 + 92.5 * scale.Scale + 8))
 	end
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
@@ -136,7 +136,7 @@ while true do
 	tall.Visible = #columns > 0
 
 	local menus = playerGui:FindFirstChild("Menus")
-	gui.Enabled = not (menus and menus:GetAttribute("Open"))
+	gui.Enabled = not (menus and (menus:GetAttribute("Open") or menus:GetAttribute("Board")))
 	-- follow the biome colour the menus are using
 	local counter = menus and menus:FindFirstChild("CoinCounter")
 	local themed = counter and counter:FindFirstChild("Panel")

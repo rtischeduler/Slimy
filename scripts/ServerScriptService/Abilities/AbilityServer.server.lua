@@ -72,6 +72,10 @@ local function join(player)
 				session.levels = data.levels or {}
 				session.levels.Heal = math.max(session.levels.Heal or 0, 1)
 				session.slots = data.slots or session.slots
+				-- saves from before the third slot
+				for index = 1, Config.SlotCount do
+					session.slots[index] = session.slots[index] or ""
+				end
 			end
 			session.loaded = true
 			publish(player, session)
@@ -128,7 +132,7 @@ assign.OnServerEvent:Connect(function(player, id, slot)
 	if not session or type(id) ~= "string" or not session.levels[id] then
 		return
 	end
-	if slot ~= 1 and slot ~= 2 then
+	if not table.find({ 1, 2, 3 }, slot) then
 		return
 	end
 	local previous = table.find(session.slots, id)

@@ -29,10 +29,8 @@ local best = Instance.new("RemoteEvent")
 best.Name = "EquipBest"
 best.Parent = ReplicatedStorage
 
-local biomes = {}
-for biome in SlimeKinds do
-	table.insert(biomes, biome)
-end
+-- jars hold World 1 slimes only
+local biomes = table.clone(require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("Biomes")).Order)
 
 local rng = Random.new()
 local sessions = {}

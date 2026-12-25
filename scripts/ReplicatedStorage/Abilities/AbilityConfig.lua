@@ -1,9 +1,9 @@
 local rgb = Color3.fromRGB
 
 local AbilityConfig = {
-	SlotCount = 2,
+	SlotCount = 3,
 	MaxLevel = 5,
-	DefaultSlots = { "Heal", "" },
+	DefaultSlots = { "Heal", "", "" },
 	BurnTime = 3,
 	BurnTick = 0.5,
 	Costs = { 1, 1.5, 2.5, 4, 6 },

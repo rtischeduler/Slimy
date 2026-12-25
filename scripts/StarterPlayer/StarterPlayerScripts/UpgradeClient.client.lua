@@ -48,7 +48,7 @@ local function label(parent, value, position, size, color)
 end
 
 local function card(parent, upgrade, column, row)
-	local frame = box("Frame", parent, UDim2.fromOffset(6 + column * 129, 44 + row * 137), UDim2.fromOffset(123, 132), CARD)
+	local frame = box("Frame", parent, UDim2.fromOffset(6 + column * 129, 3 + row * 137), UDim2.fromOffset(123, 132), CARD)
 	label(frame, upgrade.name, UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 24), upgrade.color)
 	local amount = label(frame, "", UDim2.fromOffset(4, 30), UDim2.new(1, -8, 0, 20))
 	local pips = {}
@@ -131,8 +131,19 @@ shade()
 label(panel, "Upgrades", UDim2.fromOffset(110, 6), UDim2.new(1, -220, 0, 32))
 local back = box("TextButton", panel, UDim2.new(1, -90, 0, 6), UDim2.fromOffset(82, 32), rgb(200, 84, 92))
 label(back, "Back", UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 24))
+-- scrolls, as there are more than two rows of cards
+local cards = make("ScrollingFrame", panel, {
+	Position = UDim2.fromOffset(0, 41),
+	Size = UDim2.new(1, 0, 1, -45),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 4,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+})
 for index, upgrade in Config.List do
-	card(panel, upgrade, (index - 1) % 4, (index - 1) // 4)
+	card(cards, upgrade, (index - 1) % 4, (index - 1) // 4)
 end
 
 back.Activated:Connect(function()

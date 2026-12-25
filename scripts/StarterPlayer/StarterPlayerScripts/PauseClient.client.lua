@@ -8,7 +8,8 @@ local menus = player:WaitForChild("PlayerGui"):WaitForChild("Menus")
 local frozen = nil -- the root this script anchored
 
 local function apply()
-	local open = menus:GetAttribute("Open") == true
+	-- "Board" is the leaderboard window
+	local open = menus:GetAttribute("Open") == true or menus:GetAttribute("Board") == true
 	remote:FireServer(open)
 	if frozen then
 		frozen.Anchored = false
@@ -23,6 +24,7 @@ local function apply()
 end
 
 menus:GetAttributeChangedSignal("Open"):Connect(apply)
+menus:GetAttributeChangedSignal("Board"):Connect(apply)
 player.CharacterAdded:Connect(function(character)
 	character:WaitForChild("HumanoidRootPart")
 	apply()

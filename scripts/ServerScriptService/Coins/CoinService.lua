@@ -1,10 +1,16 @@
 local DataStoreService = game:GetService("DataStoreService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local AUTOSAVE = 60
 local LIFETIME = 60
 local REACH = 24
+local DOUBLE_COINS_PASS = 2133077435
+
+local Upgrades = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
+
+local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
 
 local CoinService = {}
 
@@ -72,6 +78,23 @@ local function load(session)
 	end
 end
 
+-- DoubleCoins is only ever set to true, so a slow check cannot undo a purchase
+local function checkPass(player)
+	for attempt = 1, 4 do
+		local ok, owned = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, DOUBLE_COINS_PASS)
+		end)
+		if ok then
+			if owned then
+				player:SetAttribute("DoubleCoins", true)
+			end
+			return
+		end
+		warn("2x Coins check failed: " .. tostring(owned))
+		task.wait(attempt * 2)
+	end
+end
+
 local function join(player)
 	if sessions[player] then
 		return
@@ -79,6 +102,7 @@ local function join(player)
 	local session = { player = player, key = "p" .. player.UserId, stored = 0, pending = 0, loaded = not store }
 	sessions[player] = session
 	publish(session)
+	task.spawn(checkPass, player)
 	if store then
 		task.spawn(load, session)
 	end
@@ -162,6 +186,20 @@ function CoinService.drop(player, position, count)
 	end
 end
 
+-- whether one of the player's living pets is close enough to a drop to fetch it
+local function petNear(player, position, reach)
+	local pets = workspace:FindFirstChild("Pets")
+	local now = workspace:GetServerTimeNow()
+	for _, pet in if pets then pets:GetChildren() else {} do
+		if pet:GetAttribute("Owner") == player.UserId and not pet:GetAttribute("Dead") then
+			if (SlimeMotion.sample(pet, now) - position).Magnitude <= reach then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 remote.OnServerEvent:Connect(function(player, id)
 	local drop = type(id) == "number" and drops[id]
 	if not drop or drop.player ~= player or os.clock() > drop.expires then
@@ -170,12 +208,24 @@ remote.OnServerEvent:Connect(function(player, id)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if not root or not humanoid or humanoid.Health <= 0 or (root.Position - drop.position).Magnitude > REACH then
+	if not root or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	local reach = REACH * Upgrades.value(player, "CoinMagnet")
+	if (root.Position - drop.position).Magnitude > reach and not petNear(player, drop.position, reach) then
 		return
 	end
 	drops[id] = nil
-	remote:FireClient(player, "taken", id)
-	CoinService.add(player, 1)
+	-- doubled here, so every coin (kills, combos, bosses) counts twice for pass owners
+	local value = if player:GetAttribute("DoubleCoins") then 2 else 1
+	remote:FireClient(player, "taken", id, value)
+	CoinService.add(player, value)
+end)
+
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, bought)
+	if passId == DOUBLE_COINS_PASS and bought then
+		player:SetAttribute("DoubleCoins", true)
+	end
 end)
 
 Players.PlayerAdded:Connect(join)

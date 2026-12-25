@@ -251,9 +251,249 @@ local function brighten(color)
 	return Color3.fromHSV(hue, saturation * 0.85, math.min(value * 1.25 + 0.1, 1))
 end
 
+-- World 2 aliens: each kind picks its eyes here and its features from `accessories`
+local alienEyes = {}
+
+-- a point on the front of the body, pushed `out` studs forward
+local function front(x, y, out)
+	local radius = surface(y)
+	return Vector3.new(x, y, -math.sqrt(math.max(radius * radius - x * x, 0.25)) - (out or 0))
+end
+
+-- a round eyeball with a pupil and glint
+local function eyeball(list, rng, center, size, white, pupil)
+	MapGenerator.blob(list, rng, center, size, white, 0)
+	MapGenerator.blob(list, rng, center + Vector3.new(0, 0, -size * 0.75), size * 0.5, pupil, 0)
+	MapGenerator.blob(list, rng, center + Vector3.new(size * 0.18, size * 0.2, -size * 1.18), size * 0.16, WHITE, 0)
+end
+
+local function smile(list, y, width)
+	MapGenerator.prism(list, front(-width, y + 0.12, 0.08), front(0, y - 0.08, 0.1), 0.11, 0.11, 5, DARK, 0)
+	MapGenerator.prism(list, front(0, y - 0.08, 0.1), front(width, y + 0.12, 0.08), 0.11, 0.11, 5, DARK, 0)
+end
+
+function alienEyes.Cyclops(list, rng, glow)
+	eyeball(list, rng, front(0, 2, -0.15), 0.85, glow, DARK)
+	smile(list, 0.85, 0.45)
+end
+
+function alienEyes.Triple(list, rng, glow)
+	for _, eye in { { -1, 1.75, 0.42 }, { 0, 2.45, 0.5 }, { 1, 1.75, 0.42 } } do
+		eyeball(list, rng, front(eye[1], eye[2]), eye[3], glow, DARK)
+	end
+	smile(list, 1, 0.4)
+end
+
+function alienEyes.Quad(list, rng, glow)
+	for _, side in { -1, 1 } do
+		eyeball(list, rng, front(side * 0.6, 2.25), 0.38, glow, DARK)
+		eyeball(list, rng, front(side * 1.35, 1.65), 0.3, glow, DARK)
+	end
+	smile(list, 1.05, 0.35)
+end
+
+-- the classic slanted, glossy eyes
+function alienEyes.Almond(list, rng, glow)
+	for _, side in { -1, 1 } do
+		local inner, middle, outer = front(side * 0.25, 1.55, 0.05), front(side * 0.85, 2.05, 0.2), front(side * 1.6, 2.6, 0.05)
+		MapGenerator.prism(list, inner, middle, 0.08, 0.55, 8, DARK, 0)
+		MapGenerator.prism(list, middle, outer, 0.55, 0.08, 8, DARK, 0)
+		MapGenerator.blob(list, rng, middle + Vector3.new(side * 0.1, 0.18, -0.5), 0.14, glow, 0)
+	end
+	smile(list, 0.95, 0.22)
+end
+
+-- eyes on stems that stick up from the head
+function alienEyes.Stalks(list, rng, glow, body)
+	for _, side in { -1, 1 } do
+		local top = Vector3.new(side * 1.5, 4.5 + side * 0.25, -0.9)
+		MapGenerator.prism(list, Vector3.new(side * 0.9, 2.8, -0.6), top, 0.3, 0.2, 6, body, 0)
+		eyeball(list, rng, top, 0.55, glow, DARK)
+	end
+	smile(list, 1.5, 0.8)
+end
+
+-- one glowing band across the face
+function alienEyes.Visor(list, rng, glow)
+	local points = { front(-1.6, 2.1, 0.1), front(-0.6, 2.05, 0.2), front(0.6, 2.05, 0.2), front(1.6, 2.1, 0.1) }
+	for i = 1, #points - 1 do
+		MapGenerator.prism(list, points[i], points[i + 1], 0.45, 0.45, 6, DARK, 0)
+		local forward = Vector3.new(0, 0, -0.4)
+		MapGenerator.prism(list, points[i] + forward, points[i + 1] + forward, 0.18, 0.18, 4, glow, 0)
+	end
+	smile(list, 1, 0.3)
+end
+
+local function alienFace(list, rng, kind, body)
+	alienEyes[kind.eyes](list, rng, kind.glow, body)
+end
+
+-- a bent stem from the head with a glowing ball on the end
+local function antenna(list, rng, x, height, color)
+	local bend = Vector3.new(x * 1.2, 3.1 + height * 0.65, 0)
+	local tip = Vector3.new(x * 1.9, 3.1 + height, -0.2)
+	MapGenerator.prism(list, Vector3.new(x * 0.7, 3, 0), bend, 0.18, 0.13, 5, DARK, 0)
+	MapGenerator.prism(list, bend, tip, 0.13, 0.1, 5, DARK, 0)
+	MapGenerator.blob(list, rng, tip, 0.42, color, 0)
+end
+
+-- a spot on the skin; `angle` 0 is the right side, 90 the back
+local function spot(list, rng, angle, y, size, color)
+	local radius, turn = surface(y), math.rad(angle)
+	MapGenerator.blob(list, rng, Vector3.new(math.cos(turn) * radius, y, math.sin(turn) * radius), size, color, 0.1)
+end
+
+function accessories.Antennae(list, rng, color)
+	for _, side in { -1, 1 } do
+		antenna(list, rng, side * 0.8, 2, color)
+	end
+	for _, data in { { -10, 1.2 }, { 30, 2.2 }, { 150, 2 }, { 190, 1 } } do
+		spot(list, rng, data[1], data[2], 0.35, color)
+	end
+end
+
+function accessories.Fins(list, rng, color)
+	for _, side in { -1, 1 } do
+		local base = Vector3.new(side * 2.3, 1.6, 0.2)
+		MapGenerator.prism(list, base, base + Vector3.new(side * 1.6, 1.2, 0.5), 0.7, 0, 3, color, 0)
+		MapGenerator.prism(list, base, base + Vector3.new(side * 1.5, -0.2, 0.7), 0.5, 0, 3, color, 0)
+	end
+	for k = 0, 3 do
+		local base = Vector3.new(0, 3.4 - k * k * 0.18, k * 0.65)
+		MapGenerator.prism(list, base, base + Vector3.new(0, 1.5 - k * 0.25, 0.5), 0.5, 0, 3, color, 0)
+	end
+end
+
+function accessories.Fronds(list, rng, color)
+	for _, angle in { 40, 90, 140, 200, 340 } do
+		local turn = math.rad(angle)
+		local out = Vector3.new(math.cos(turn), 0, math.sin(turn))
+		local base = out * 1.3 + UP * 2.9
+		local bend = base + out * 0.9 + UP * 1.1
+		MapGenerator.prism(list, base, bend, 0.28, 0.2, 4, color, 0)
+		MapGenerator.prism(list, bend, bend + out * 1.1 - UP * 0.2, 0.2, 0, 4, color, 0)
+		MapGenerator.blob(list, rng, bend, 0.28, color:Lerp(WHITE, 0.4), 0)
+	end
+end
+
+function accessories.Beacon(list, rng, color)
+	antenna(list, rng, 0.01, 2.3, color)
+	-- ear-like receiver dishes
+	for _, side in { -1, 1 } do
+		local base = Vector3.new(side * 2.2, 2.2, 0)
+		MapGenerator.prism(list, base, base + Vector3.new(side * 0.5, 0.3, 0), 0.3, 0.3, 6, DARK, 0)
+		MapGenerator.prism(list, base + Vector3.new(side * 0.5, 0.3, 0), base + Vector3.new(side * 0.9, 0.55, 0), 0.4, 1, 8, color, 0)
+	end
+end
+
+function accessories.Craters(list, rng, color)
+	for _, data in { { 0, 1.5, 0.5 }, { 45, 2.6, 0.35 }, { 135, 1.2, 0.55 }, { 180, 2.4, 0.4 }, { 90, 2.3, 0.5 } } do
+		spot(list, rng, data[1], data[2], data[3], color)
+	end
+	antenna(list, rng, -0.8, 1.7, color)
+end
+
+function accessories.IceFrill(list, rng, color)
+	for k = 0, 6 do
+		local angle = math.rad(k * 30)
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local base = out * 1.4 + UP * 2.8
+		MapGenerator.prism(list, base, base + out * 1.1 + UP * (if k % 2 == 0 then 1.7 else 1), 0.42, 0, 4, color, 0)
+	end
+end
+
+function accessories.Ring(list, rng, color)
+	local function at(k, radius)
+		local angle = k / 16 * math.pi * 2
+		return Vector3.new(math.cos(angle) * radius, 1.35 + math.sin(angle) * 0.8, math.sin(angle) * radius)
+	end
+	for k = 0, 15 do
+		MapGenerator.prism(list, at(k, 3.8), at(k + 1, 3.8), 0.26, 0.26, 4, color, 0)
+		if k % 4 == 1 then
+			MapGenerator.blob(list, rng, at(k + 0.5, 3.8), 0.45, color:Lerp(WHITE, 0.4), 0.15)
+		end
+	end
+	for _, side in { -1, 1 } do
+		antenna(list, rng, side * 0.45, 1.5, color)
+	end
+end
+
+function accessories.Pustules(list, rng, color)
+	for _, data in { { -0.9, 3, 0.4, 0.65 }, { 0.8, 3.15, -0.3, 0.45 }, { 0.3, 3.5, 0.7, 0.5 } } do
+		MapGenerator.blob(list, rng, Vector3.new(data[1], data[2], data[3]), data[4], color, 0.15)
+	end
+	for _, data in { { 0, 1, 0.45 }, { 40, 2.3, 0.3 }, { 140, 1.6, 0.5 }, { 200, 2.5, 0.35 } } do
+		spot(list, rng, data[1], data[2], data[3], color)
+	end
+	for _, x in { -0.45, 0.45 } do
+		MapGenerator.prism(list, Vector3.new(x, 1, -2.75), Vector3.new(x, 0.3, -2.95), 0.18, 0, 4, color, 0)
+	end
+end
+
+-- antennae that curl over and end in little hearts of two balls
+function accessories.Feelers(list, rng, color)
+	for _, side in { -1, 1 } do
+		local bend = Vector3.new(side * 1.1, 4.8, -0.2)
+		local tip = Vector3.new(side * 2.2, 4.4, -0.4)
+		MapGenerator.prism(list, Vector3.new(side * 0.6, 3, 0), bend, 0.16, 0.12, 5, DARK, 0)
+		MapGenerator.prism(list, bend, tip, 0.12, 0.1, 5, DARK, 0)
+		for _, half in { -0.2, 0.2 } do
+			MapGenerator.blob(list, rng, tip + Vector3.new(half, 0, 0), 0.34, color, 0)
+		end
+	end
+end
+
+function accessories.Horns(list, rng, color)
+	for _, side in { -1, 1 } do
+		local base = Vector3.new(side * 1.4, 2.8, 0)
+		local bend = base + Vector3.new(side * 1.1, 0.9, 0)
+		MapGenerator.prism(list, base, bend, 0.55, 0.38, 6, DARK, 0)
+		MapGenerator.prism(list, bend, bend + Vector3.new(-side * 0.1, 1.4, -0.3), 0.38, 0, 6, color, 0)
+	end
+	for k = 0, 2 do
+		MapGenerator.prism(list, Vector3.new(0, 3.3 - k * 0.4, k * 0.8), Vector3.new(0, 4.3 - k * 0.45, k * 0.95), 0.35, 0, 4, color, 0)
+	end
+end
+
+-- gems floating around the head
+function accessories.Orbit(list, rng, color)
+	for k = 0, 4 do
+		local angle = math.rad(k * 72 + 18)
+		local center = Vector3.new(math.cos(angle) * 2.5, 3.9 + (k % 2) * 0.5, math.sin(angle) * 2.5)
+		local shade = if k % 2 == 0 then color else color:Lerp(WHITE, 0.45)
+		MapGenerator.prism(list, center, center + UP * 0.6, 0.38, 0, 4, shade, 0)
+		MapGenerator.prism(list, center, center - UP * 0.6, 0.38, 0, 4, shade, 0)
+	end
+end
+
+-- a bulging brain with drooping tendrils
+function accessories.Brain(list, rng, color)
+	for _, data in { { -0.65, 3.3, -0.2 }, { 0.65, 3.3, -0.2 }, { -0.55, 3.45, 0.7 }, { 0.55, 3.45, 0.7 }, { 0, 3.75, 0.2 } } do
+		MapGenerator.blob(list, rng, Vector3.new(data[1], data[2], data[3]), 0.85, color, 0.18)
+	end
+	for _, side in { -1, 1 } do
+		local base = Vector3.new(side * 2.4, 1.8, -0.4)
+		local bend = base + Vector3.new(side * 0.9, -0.2, -0.3)
+		MapGenerator.prism(list, base, bend, 0.3, 0.22, 5, color, 0)
+		MapGenerator.prism(list, bend, bend + Vector3.new(side * 0.3, -1.3, -0.2), 0.22, 0.05, 5, color, 0)
+	end
+end
+
+-- a saucer dome with stars on the skin
+function accessories.Saucer(list, rng, color)
+	MapGenerator.prism(list, Vector3.new(0, 3.2, 0), Vector3.new(0, 3.55, 0), 1.2, 2.1, 10, color, 0)
+	MapGenerator.prism(list, Vector3.new(0, 3.55, 0), Vector3.new(0, 3.75, 0), 2.1, 1.1, 10, color:Lerp(WHITE, 0.3), 0)
+	MapGenerator.blob(list, rng, Vector3.new(0, 3.85, 0), 0.85, rgb(150, 240, 255), 0)
+	antenna(list, rng, 0.01, 2.6, rgb(255, 230, 90))
+	for _, data in { { -20, 1.4 }, { 20, 2.4 }, { 60, 1 }, { 120, 2 }, { 160, 0.9 }, { 205, 2.1 } } do
+		spot(list, rng, data[1], data[2], 0.18, rgb(255, 255, 255))
+	end
+end
+
 local SlimeModel = {
 	addBody = addBody,
 	addFace = addFace,
+	alienFace = alienFace,
 	accessories = accessories,
 	meshTemplate = meshTemplate,
 }

@@ -150,6 +150,16 @@ local function create(player, root, value, segment)
 end
 
 local function hurt(pet, amount)
+	local config = pet.config
+	if (config:GetAttribute("ShieldUntil") or 0) > workspace:GetServerTimeNow() then
+		local left = config:GetAttribute("ShieldHealth") or 0
+		local blocked = math.min(left, amount)
+		amount -= blocked
+		config:SetAttribute("ShieldHealth", left - blocked)
+		if left - blocked <= 0 then
+			config:SetAttribute("ShieldUntil", 0)
+		end
+	end
 	PetState.hurt(pet.state, amount)
 	if pet.state.dead then
 		pet.strike = nil
@@ -201,6 +211,9 @@ local function move(pet, player, root, now, world)
 			local position = SlimeMotion.sample(slime.config, now)
 			if flat(position - from).Magnitude < slime.radius + 3 then
 				world.damage(slime, strike.damage, strike.origin, player)
+				if world.alive[slime] then
+					world.ignite(player, slime)
+				end
 				hurt(pet, RETALIATE)
 			end
 		end
@@ -296,6 +309,33 @@ function PetCombat.foes(now)
 		end
 	end
 	return list
+end
+
+-- a player's living pets, for abilities
+function PetCombat.living(player, now)
+	local list = {}
+	for _, pet in ipairs(pets[player] or {}) do
+		if not pet.state.dead then
+			table.insert(list, { pet = pet, position = SlimeMotion.sample(pet.config, now) })
+		end
+	end
+	return list
+end
+
+-- returns false if the pet was already at full health
+function PetCombat.heal(pet, amount)
+	local state = pet.state
+	if state.dead or state.health >= state.max then
+		return false
+	end
+	state.health = math.min(state.health + amount, state.max)
+	sync(pet)
+	return true
+end
+
+function PetCombat.shield(pet, amount, ends)
+	pet.config:SetAttribute("ShieldHealth", amount)
+	pet.config:SetAttribute("ShieldUntil", ends)
 end
 
 function PetCombat.reset(player)

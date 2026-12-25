@@ -66,7 +66,10 @@ ReplicatedStorage:WaitForChild("ComboPop").OnClientEvent:Connect(function(positi
 		Size = UDim2.fromScale(6, 2.6), -- studs, so it keeps its size beside the slime
 	})
 	label(board, `x{count} COMBO`, 0, 0.52, rgb(255, 255, 255))
-	label(board, if count < 2 then "Next: 2x coins" elseif count == 2 then "2x coins" else `2x coins +{count - 2}`, 0.52, 0.32, rgb(255, 220, 80))
+	local double = if player:GetAttribute("DoubleCoins") then 2 else 1
+	local boost = `{2 * double}x coins`
+	local reward = if count < 2 then `Next: {boost}` elseif count == 2 then boost else `{boost} +{(count - 2) * double}`
+	label(board, reward, 0.52, 0.32, rgb(255, 220, 80))
 	local track = make("Frame", board, {
 		Position = UDim2.fromScale(0.2, 0.89),
 		Size = UDim2.fromScale(0.6, 0.09),
@@ -92,6 +95,6 @@ RunService.RenderStepped:Connect(function()
 		return
 	end
 	local menus = playerGui:FindFirstChild("Menus")
-	current.board.Enabled = GameSettings.get("indicators") and not (menus and menus:GetAttribute("Open"))
+	current.board.Enabled = GameSettings.get("indicators") and not (menus and (menus:GetAttribute("Open") or menus:GetAttribute("Board")))
 	current.fill.Size = UDim2.fromScale(math.clamp(left / (player:GetAttribute("ComboWindow") or 5), 0, 1), 1)
 end)

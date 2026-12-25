@@ -265,6 +265,9 @@ local function show(visible, quiet)
 		return
 	end
 	shown = visible
+	if menus then
+		menus:SetAttribute("Board", visible) -- pauses the game, like the other windows
+	end
 	if not quiet then
 		Sfx.play(if visible then "Click" else "Close")
 	end

@@ -6,6 +6,8 @@ local TweenService = game:GetService("TweenService")
 
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
+local Upgrades = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
 local remote = ReplicatedStorage:WaitForChild("CoinDrop")
 local Sfx = require(ReplicatedStorage:WaitForChild("Sfx"))
 
@@ -20,6 +22,31 @@ local panel = playerGui:WaitForChild("Menus"):WaitForChild("CoinCounter"):WaitFo
 local icon = panel:WaitForChild("Icon")
 local amount = panel:WaitForChild("Amount")
 local bounce = panel:WaitForChild("Bounce")
+
+-- "2x" tag on the coin icon, shown to 2x Coins pass owners
+local badge = Instance.new("TextLabel")
+badge.Name = "Double"
+badge.BackgroundTransparency = 1
+badge.AnchorPoint = Vector2.new(0.5, 0.5)
+badge.Position = UDim2.fromScale(0.78, 0.8)
+badge.Size = UDim2.fromOffset(30, 20)
+badge.Rotation = -10
+badge.FontFace = Font.new(PolyArt.Font)
+badge.Text = "2x"
+badge.TextSize = 20
+badge.TextColor3 = rgb(255, 255, 255)
+badge.ZIndex = 2
+local outline = Instance.new("UIStroke")
+outline.Color = PolyArt.Ink
+outline.Thickness = 2
+outline.Parent = badge
+badge.Parent = icon
+
+local function renderBadge()
+	badge.Visible = player:GetAttribute("DoubleCoins") == true
+end
+player:GetAttributeChangedSignal("DoubleCoins"):Connect(renderBadge)
+renderBadge()
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "CoinFlight"
@@ -135,17 +162,21 @@ end
 player:GetAttributeChangedSignal("Coins"):Connect(render)
 render()
 
-local function arrive()
+local function arrive(value)
 	Sfx.play("CoinBalance")
-	flying -= 1
+	flying -= value
 	render()
 	bounce.Scale = 1.25
 	TweenService:Create(bounce, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Scale = 1 }):Play()
 end
 
-local function flyToCounter(position)
+local function flyToCounter(position, value)
 	local camera = workspace.CurrentCamera
 	local point = camera:WorldToViewportPoint(position)
+	if point.Z < 0 then
+		-- a pet can collect behind the camera: fly in from the bottom of the screen
+		point = Vector3.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y, 0)
+	end
 	local sprite = Instance.new(if image then "ImageLabel" else "Frame")
 	sprite.AnchorPoint = Vector2.new(0.5, 0.5)
 	sprite.Position = UDim2.fromOffset(point.X, point.Y)
@@ -167,7 +198,7 @@ local function flyToCounter(position)
 	})
 	tween.Completed:Once(function()
 		sprite:Destroy()
-		arrive()
+		arrive(value)
 	end)
 	tween:Play()
 end
@@ -202,19 +233,37 @@ remote.OnClientEvent:Connect(function(kind, id, position)
 	elseif kind == "taken" and coins[id] then
 		coins[id].taken = os.clock()
 		coins[id].start = coins[id].part.Position
-		flying += 1
+		coins[id].value = position -- "taken" sends what the coin was worth
+		flying += position
 		render()
 		Sfx.play("CoinPickup")
 	elseif kind == "clear" then
 		for key, coin in coins do
 			if coin.taken then
-				flying -= 1
+				flying -= coin.value
 			end
 			remove(key)
 		end
 		render()
 	end
 end)
+
+local function petPosition(pet)
+	return SlimeMotion.sample(pet, workspace:GetServerTimeNow()) + UP * 1.5
+end
+
+-- the first of your living pets within pickup range
+local function petNear(position, range)
+	local pets = workspace:FindFirstChild("Pets")
+	for _, pet in if pets then pets:GetChildren() else {} do
+		if pet:GetAttribute("Owner") == player.UserId and not pet:GetAttribute("Dead") then
+			if (petPosition(pet) - position).Magnitude < range then
+				return pet
+			end
+		end
+	end
+	return nil
+end
 
 RunService.RenderStepped:Connect(function()
 	local clock = os.clock()
@@ -225,12 +274,15 @@ RunService.RenderStepped:Connect(function()
 		local spin = CFrame.Angles(0, clock * 3 + coin.phase, 0)
 		if coin.taken then
 			local t = math.min((clock - coin.taken) / 0.25, 1)
-			local goal = if root then root.Position else coin.start
+			local goal = if coin.collector and coin.collector.Parent
+				then petPosition(coin.collector)
+				elseif root then root.Position
+				else coin.start
 			local position = coin.start:Lerp(goal, t * t)
 			coin.part.CFrame = CFrame.new(position) * spin
 			coin.shadow.Transparency = 1
 			if t >= 1 then
-				flyToCounter(position)
+				flyToCounter(position, coin.value)
 				remove(id)
 			end
 		elseif age > LIFETIME then
@@ -240,9 +292,15 @@ RunService.RenderStepped:Connect(function()
 			local position = coin.from:Lerp(coin.rest, t) + UP * math.sin(t * math.pi) * 3
 			if t >= 1 then
 				position += UP * math.sin(clock * 2.5 + coin.phase) * 0.25
-				if root and clock - coin.asked > 1 and (root.Position - position).Magnitude < PICKUP then
-					coin.asked = clock
-					remote:FireServer(id)
+				if root and clock - coin.asked > 1 then
+					local range = PICKUP * Upgrades.value(player, "CoinMagnet")
+					local mine = (root.Position - position).Magnitude < range
+					local pet = not mine and petNear(position, range) or nil
+					if mine or pet then
+						coin.asked = clock
+						coin.collector = pet
+						remote:FireServer(id)
+					end
 				end
 			end
 			coin.part.CFrame = CFrame.new(position) * spin

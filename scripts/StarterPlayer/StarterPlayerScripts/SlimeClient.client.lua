@@ -96,7 +96,11 @@ local function build(biome, index, shade, style)
 		local rng = Random.new(index * 131)
 		local triangles = {}
 		addBody(triangles, rng, bodyColor(kind, shade, style))
-		addFace(triangles, rng)
+		if kind.eyes then
+			SlimeModel.alienFace(triangles, rng, kind, bodyColor(kind, shade, style))
+		else
+			addFace(triangles, rng)
+		end
 		if style == 3 then
 			addCrown(triangles)
 		else
@@ -128,6 +132,9 @@ local function templateFor(biome, index, shade, style)
 end
 
 for biome, kinds in SlimeKinds do
+	if kinds[1].eyes then
+		continue -- aliens are built when first seen
+	end
 	for index in kinds do
 		build(biome, index, 1)
 	end

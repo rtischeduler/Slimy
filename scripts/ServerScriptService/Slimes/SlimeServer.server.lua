@@ -223,11 +223,11 @@ local function spawnSlime(index, record, avoid)
 			continue
 		end
 
-		local biome = Biomes.base(MapGenerator.biomeName(seed, z))
+		local biome = MapGenerator.biomeName(seed, z)
 		local choice = rng:NextInteger(1, #SlimeKinds[biome])
 		local size = Variants.pick(segmentAt(z), rng:NextNumber())
 		local slime = makeSlime(biome, choice, size, rng:NextInteger(1, #Variants.Shades), position, record)
-		if biome == "Snowfield" then
+		if Biomes.base(biome) == "Snowfield" then
 			slime.side = if position.X >= center.X then 1 else -1
 			waiting[slime] = true
 		else
@@ -322,7 +322,7 @@ local function ambush(entry, record, now)
 	if not landing then
 		return
 	end
-	local biome = Biomes.base(MapGenerator.biomeName(seed, landing.Z))
+	local biome = MapGenerator.biomeName(seed, landing.Z)
 	local choice = rng:NextInteger(1, #SlimeKinds[biome])
 	local size = Variants.pick(segmentAt(landing.Z), rng:NextNumber())
 	local slime = makeSlime(biome, choice, size, rng:NextInteger(1, #Variants.Shades), source, record)
@@ -1023,7 +1023,7 @@ local function spawnBoss(segment, record, now)
 		return nil
 	end
 	local stats = Variants.boss(segment)
-	local biome = Biomes.base(MapGenerator.biomeName(seed, z))
+	local biome = MapGenerator.biomeName(seed, z)
 	local scale = SlimeKinds[biome][1].scale * SIZE * stats.scale
 
 	local config = Instance.new("Configuration")
@@ -1132,7 +1132,7 @@ local function petSpit(from, to, duration, target, amount, player, color)
 	nextBlob += 1
 	local now = workspace:GetServerTimeNow()
 	duration = math.max(duration, 0.15)
-	petBlobs[{ id = nextBlob, from = from, to = to, lands = now + duration, target = target, damage = amount, player = player, color = color }] = true
+	petBlobs[{ pet = true, id = nextBlob, from = from, to = to, lands = now + duration, target = target, damage = amount, player = player, color = color }] = true
 	spitRemote:FireAllClients(nextBlob, from, to, duration, now, color)
 end
 
@@ -1146,13 +1146,16 @@ local function landPetBlobs(now)
 		-- a slime that hopped well clear has dodged it
 		if alive[slime] and (blob.sure or flat(SlimeMotion.sample(slime.config, now) - blob.to).Magnitude < slime.radius + 4) then
 			damage(slime, blob.damage, blob.from, blob.player, 1)
+			if blob.pet and alive[slime] then
+				AbilityCombat.ignite(blob.player, slime)
+			end
 		end
 		splatRemote:FireAllClients(blob.id, blob.to, nil, blob.color, nil)
 	end
 end
 
 local nextManage = 0
-local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt, burn = burn, clear = clear, petSpit = petSpit }
+local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt, burn = burn, clear = clear, petSpit = petSpit, ignite = AbilityCombat.ignite }
 
 while true do
 	local now = workspace:GetServerTimeNow()

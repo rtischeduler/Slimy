@@ -2060,7 +2060,11 @@ local function build(biome, index, shade, style)
 		local rng = Random.new(index * 131)
 		local triangles = {}
 		addBody(triangles, rng, bodyColor(kind, shade, style))
-		addFace(triangles, rng)
+		if kind.eyes then
+			SlimeModel.alienFace(triangles, rng, kind, bodyColor(kind, shade, style))
+		else
+			addFace(triangles, rng)
+		end
 		if style == 3 then
 			addCrown(triangles)
 		else
@@ -2092,6 +2096,9 @@ local function templateFor(biome, index, shade, style)
 end
 
 for biome, kinds in SlimeKinds do
+	if kinds[1].eyes then
+		continue -- aliens are built when first seen
+	end
 	for index in kinds do
 		build(biome, index, 1)
 	end
@@ -4492,6 +4499,8 @@ local TweenService = game:GetService("TweenService")
 
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
+local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
+local Upgrades = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
 local remote = ReplicatedStorage:WaitForChild("CoinDrop")
 local Sfx = require(ReplicatedStorage:WaitForChild("Sfx"))
 
@@ -4506,6 +4515,31 @@ local panel = playerGui:WaitForChild("Menus"):WaitForChild("CoinCounter"):WaitFo
 local icon = panel:WaitForChild("Icon")
 local amount = panel:WaitForChild("Amount")
 local bounce = panel:WaitForChild("Bounce")
+
+-- "2x" tag on the coin icon, shown to 2x Coins pass owners
+local badge = Instance.new("TextLabel")
+badge.Name = "Double"
+badge.BackgroundTransparency = 1
+badge.AnchorPoint = Vector2.new(0.5, 0.5)
+badge.Position = UDim2.fromScale(0.78, 0.8)
+badge.Size = UDim2.fromOffset(30, 20)
+badge.Rotation = -10
+badge.FontFace = Font.new(PolyArt.Font)
+badge.Text = "2x"
+badge.TextSize = 20
+badge.TextColor3 = rgb(255, 255, 255)
+badge.ZIndex = 2
+local outline = Instance.new("UIStroke")
+outline.Color = PolyArt.Ink
+outline.Thickness = 2
+outline.Parent = badge
+badge.Parent = icon
+
+local function renderBadge()
+	badge.Visible = player:GetAttribute("DoubleCoins") == true
+end
+player:GetAttributeChangedSignal("DoubleCoins"):Connect(renderBadge)
+renderBadge()
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "CoinFlight"
@@ -4621,17 +4655,21 @@ end
 player:GetAttributeChangedSignal("Coins"):Connect(render)
 render()
 
-local function arrive()
+local function arrive(value)
 	Sfx.play("CoinBalance")
-	flying -= 1
+	flying -= value
 	render()
 	bounce.Scale = 1.25
 	TweenService:Create(bounce, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Scale = 1 }):Play()
 end
 
-local function flyToCounter(position)
+local function flyToCounter(position, value)
 	local camera = workspace.CurrentCamera
 	local point = camera:WorldToViewportPoint(position)
+	if point.Z < 0 then
+		-- a pet can collect behind the camera: fly in from the bottom of the screen
+		point = Vector3.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y, 0)
+	end
 	local sprite = Instance.new(if image then "ImageLabel" else "Frame")
 	sprite.AnchorPoint = Vector2.new(0.5, 0.5)
 	sprite.Position = UDim2.fromOffset(point.X, point.Y)
@@ -4653,7 +4691,7 @@ local function flyToCounter(position)
 	})
 	tween.Completed:Once(function()
 		sprite:Destroy()
-		arrive()
+		arrive(value)
 	end)
 	tween:Play()
 end
@@ -4688,19 +4726,37 @@ remote.OnClientEvent:Connect(function(kind, id, position)
 	elseif kind == "taken" and coins[id] then
 		coins[id].taken = os.clock()
 		coins[id].start = coins[id].part.Position
-		flying += 1
+		coins[id].value = position -- "taken" sends what the coin was worth
+		flying += position
 		render()
 		Sfx.play("CoinPickup")
 	elseif kind == "clear" then
 		for key, coin in coins do
 			if coin.taken then
-				flying -= 1
+				flying -= coin.value
 			end
 			remove(key)
 		end
 		render()
 	end
 end)
+
+local function petPosition(pet)
+	return SlimeMotion.sample(pet, workspace:GetServerTimeNow()) + UP * 1.5
+end
+
+-- the first of your living pets within pickup range
+local function petNear(position, range)
+	local pets = workspace:FindFirstChild("Pets")
+	for _, pet in if pets then pets:GetChildren() else {} do
+		if pet:GetAttribute("Owner") == player.UserId and not pet:GetAttribute("Dead") then
+			if (petPosition(pet) - position).Magnitude < range then
+				return pet
+			end
+		end
+	end
+	return nil
+end
 
 RunService.RenderStepped:Connect(function()
 	local clock = os.clock()
@@ -4711,12 +4767,15 @@ RunService.RenderStepped:Connect(function()
 		local spin = CFrame.Angles(0, clock * 3 + coin.phase, 0)
 		if coin.taken then
 			local t = math.min((clock - coin.taken) / 0.25, 1)
-			local goal = if root then root.Position else coin.start
+			local goal = if coin.collector and coin.collector.Parent
+				then petPosition(coin.collector)
+				elseif root then root.Position
+				else coin.start
 			local position = coin.start:Lerp(goal, t * t)
 			coin.part.CFrame = CFrame.new(position) * spin
 			coin.shadow.Transparency = 1
 			if t >= 1 then
-				flyToCounter(position)
+				flyToCounter(position, coin.value)
 				remove(id)
 			end
 		elseif age > LIFETIME then
@@ -4726,9 +4785,15 @@ RunService.RenderStepped:Connect(function()
 			local position = coin.from:Lerp(coin.rest, t) + UP * math.sin(t * math.pi) * 3
 			if t >= 1 then
 				position += UP * math.sin(clock * 2.5 + coin.phase) * 0.25
-				if root and clock - coin.asked > 1 and (root.Position - position).Magnitude < PICKUP then
-					coin.asked = clock
-					remote:FireServer(id)
+				if root and clock - coin.asked > 1 then
+					local range = PICKUP * Upgrades.value(player, "CoinMagnet")
+					local mine = (root.Position - position).Magnitude < range
+					local pet = not mine and petNear(position, range) or nil
+					if mine or pet then
+						coin.asked = clock
+						coin.collector = pet
+						remote:FireServer(id)
+					end
 				end
 			end
 			coin.part.CFrame = CFrame.new(position) * spin
@@ -6087,7 +6152,7 @@ local function setupInventory()
 			end
 			for index = 1, Config.SlotCount do
 				local equipped = slots[index] == ability.id
-				local button = box("TextButton", card, UDim2.fromOffset(6 + (index - 1) * 76, 134), UDim2.fromOffset(72, 30), if equipped then rgb(84, 170, 240) else rgb(84, 70, 110))
+				local button = box("TextButton", card, UDim2.fromOffset(6 + (index - 1) * 51, 134), UDim2.fromOffset(46, 30), if equipped then rgb(84, 170, 240) else rgb(84, 70, 110))
 				label(button, `Slot {index}`, UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 22))
 				button.Activated:Connect(function()
 					bumped = ability.id
@@ -6103,9 +6168,12 @@ local bar = make("Frame", menus, {
 	BackgroundTransparency = 1,
 	AnchorPoint = Vector2.new(0.5, 1),
 	Position = UDim2.new(0.5, 0, 1, -14),
-	Size = UDim2.fromOffset(160, 74),
+	Size = UDim2.fromOffset(240, 74),
 })
 local barScale = make("UIScale", bar, {})
+-- stretches the three buttons to the 300 width of the health bars above
+local FIT = 300 / 240
+barScale.Scale = FIT
 bar.Position = UDim2.new(0.5, 0, 1, 110)
 Motion.tween(bar, { Position = UDim2.new(0.5, 0, 1, -14) }, TweenInfo.new(0.7, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, 0.4))
 
@@ -6113,7 +6181,7 @@ local function fit()
 	local camera = workspace.CurrentCamera
 	if camera then
 		local viewport = camera.ViewportSize
-		barScale.Scale = math.clamp(math.min(viewport.X / 720, viewport.Y / 620), 0.65, 1.25)
+		barScale.Scale = FIT * math.clamp(math.min(viewport.X / 720, viewport.Y / 620), 0.65, 1.25)
 	end
 end
 if workspace.CurrentCamera then
@@ -6145,6 +6213,17 @@ local function predict(id, ability, level)
 		return
 	end
 	if id == "Heal" and humanoid.Health >= humanoid.MaxHealth then
+		local hurt = false
+		local pets = workspace:FindFirstChild("Pets")
+		for _, pet in if pets then pets:GetChildren() else {} do
+			if pet:GetAttribute("Owner") == player.UserId and not pet:GetAttribute("Dead") and pet:GetAttribute("Health") < pet:GetAttribute("MaxHealth") then
+				hurt = true
+			end
+		end
+		if not hurt then
+			return
+		end
+		predictions[id] = { sent = os.clock(), ready = now + ability.cooldown[level] }
 		return
 	end
 	predictions[id] = { sent = os.clock(), ready = now + ability.cooldown[level] }
@@ -6181,7 +6260,7 @@ end
 
 for index = 1, Config.SlotCount do
 	local button = make("ImageButton", bar, {
-		Position = UDim2.fromOffset((index - 1) * 86, 0),
+		Position = UDim2.fromOffset((index - 1) * 83, 0),
 		Size = UDim2.fromOffset(74, 74),
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
@@ -6212,8 +6291,10 @@ end
 local keys = {
 	[Enum.KeyCode.One] = 1,
 	[Enum.KeyCode.Two] = 2,
+	[Enum.KeyCode.Three] = 3,
 	[Enum.KeyCode.ButtonX] = 1,
 	[Enum.KeyCode.ButtonY] = 2,
+	[Enum.KeyCode.ButtonL1] = 3,
 }
 UserInputService.InputBegan:Connect(function(input, processed)
 	if not processed and keys[input.KeyCode] then
@@ -6402,7 +6483,13 @@ for _, face in faces do
 end
 
 function playCast(kind, position, radius)
-	if kind == "Heal" then
+	if kind == "PetHeal" then
+		burst(position - Vector3.yAxis, 10, 2, LEAVES, 0.4, -6)
+	elseif kind == "PetShockwave" then
+		local ground = position - Vector3.yAxis * 2.4
+		burst(ground, 10, radius * 1.3, STONES, 0.55, 30)
+		makeWave(ground, radius, STONES[1], 0, 0.35)
+	elseif kind == "Heal" then
 		burst(position - Vector3.yAxis * 2, 24, 3, LEAVES, 0.55, -6)
 	elseif kind == "Shockwave" then
 		local ground = position - Vector3.yAxis * 2.4
@@ -6460,9 +6547,18 @@ local function dropBubble(character)
 	bubbles[character] = nil
 end
 
+-- `character` is a player's character or a pet's configuration
 local function shieldEffect(character, now, dt)
-	local root = character:FindFirstChild("HumanoidRootPart")
-	local active = root and (character:GetAttribute("ShieldUntil") or 0) > now
+	local position, radius = nil, 4.2
+	if character:IsA("Configuration") then
+		local size = character:GetAttribute("Scale")
+		position = SlimeMotion.sample(character, now) + Vector3.yAxis * 2.2 * size
+		radius = 3.8 * size
+	else
+		local root = character:FindFirstChild("HumanoidRootPart")
+		position = root and root.Position
+	end
+	local active = position and not character:GetAttribute("Dead") and (character:GetAttribute("ShieldUntil") or 0) > now
 	local bubble = bubbles[character]
 	if not active and not bubble then
 		return
@@ -6477,14 +6573,14 @@ local function shieldEffect(character, now, dt)
 	end
 	bubble.age += dt
 	bubble.leaving = if active then 0 else bubble.leaving + dt
-	if not root or bubble.leaving >= 0.3 then
+	if not position or bubble.leaving >= 0.3 then
 		dropBubble(character)
 		return
 	end
 	local grow = TweenService:GetValue(math.min(bubble.age / 0.45, 1), Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	local shrink = 1 - TweenService:GetValue(bubble.leaving / 0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-	local scale = math.max((4.2 + 0.12 * math.sin(now * 5)) * grow * shrink, 0.05)
-	local center = CFrame.new(root.Position) * CFrame.Angles(0, now * 0.8, 0)
+	local scale = math.max((radius + 0.12 * math.sin(now * 5)) * grow * shrink, 0.05)
+	local center = CFrame.new(position) * CFrame.Angles(0, now * 0.8, 0)
 	for index, part in bubble.parts do
 		local piece = shell[index]
 		part.Size = Vector3.new(0.05, piece.size.Y * scale, piece.size.Z * scale)
@@ -6510,6 +6606,20 @@ RunService.RenderStepped:Connect(function(dt)
 		if other.Character then
 			weaponEffects(other.Character, now, emitting)
 			shieldEffect(other.Character, now, dt)
+		end
+	end
+	local pets = workspace:FindFirstChild("Pets")
+	for _, pet in if pets then pets:GetChildren() else {} do
+		shieldEffect(pet, now, dt)
+		-- pets burn with their owner's Fire Blade
+		local owner = Players:GetPlayerByUserId(pet:GetAttribute("Owner"))
+		local character = owner and owner.Character
+		if emitting and character and not pet:GetAttribute("Dead") and (character:GetAttribute("FireUntil") or 0) > now then
+			local scale = pet:GetAttribute("Scale")
+			local position = SlimeMotion.sample(pet, now)
+			if (position - camera.CFrame.Position).Magnitude < 150 then
+				flame(position + Vector3.yAxis * 2.4 * scale, 2 * scale, 0.45)
+			end
 		end
 	end
 	for character in bubbles do
@@ -8359,7 +8469,8 @@ local menus = player:WaitForChild("PlayerGui"):WaitForChild("Menus")
 local frozen = nil -- the root this script anchored
 
 local function apply()
-	local open = menus:GetAttribute("Open") == true
+	-- "Board" is the leaderboard window
+	local open = menus:GetAttribute("Open") == true or menus:GetAttribute("Board") == true
 	remote:FireServer(open)
 	if frozen then
 		frozen.Anchored = false
@@ -8374,6 +8485,7 @@ local function apply()
 end
 
 menus:GetAttributeChangedSignal("Open"):Connect(apply)
+menus:GetAttributeChangedSignal("Board"):Connect(apply)
 player.CharacterAdded:Connect(function(character)
 	character:WaitForChild("HumanoidRootPart")
 	apply()
@@ -8490,7 +8602,7 @@ while true do
 		-- the same scale the hotbar uses, so the two never overlap
 		local viewport = camera.ViewportSize
 		scale.Scale = math.clamp(math.min(viewport.X / 720, viewport.Y / 620), 0.65, 1.25)
-		holder.Position = UDim2.new(0.5, 0, 1, -(14 + 74 * scale.Scale + 8))
+		holder.Position = UDim2.new(0.5, 0, 1, -(14 + 92.5 * scale.Scale + 8))
 	end
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
@@ -8539,7 +8651,7 @@ while true do
 	tall.Visible = #columns > 0
 
 	local menus = playerGui:FindFirstChild("Menus")
-	gui.Enabled = not (menus and menus:GetAttribute("Open"))
+	gui.Enabled = not (menus and (menus:GetAttribute("Open") or menus:GetAttribute("Board")))
 	-- follow the biome colour the menus are using
 	local counter = menus and menus:FindFirstChild("CoinCounter")
 	local themed = counter and counter:FindFirstChild("Panel")
@@ -8644,7 +8756,10 @@ ReplicatedStorage:WaitForChild("ComboPop").OnClientEvent:Connect(function(positi
 		Size = UDim2.fromScale(6, 2.6), -- studs, so it keeps its size beside the slime
 	})
 	label(board, `x{count} COMBO`, 0, 0.52, rgb(255, 255, 255))
-	label(board, if count < 2 then "Next: 2x coins" elseif count == 2 then "2x coins" else `2x coins +{count - 2}`, 0.52, 0.32, rgb(255, 220, 80))
+	local double = if player:GetAttribute("DoubleCoins") then 2 else 1
+	local boost = `{2 * double}x coins`
+	local reward = if count < 2 then `Next: {boost}` elseif count == 2 then boost else `{boost} +{(count - 2) * double}`
+	label(board, reward, 0.52, 0.32, rgb(255, 220, 80))
 	local track = make("Frame", board, {
 		Position = UDim2.fromScale(0.2, 0.89),
 		Size = UDim2.fromScale(0.6, 0.09),
@@ -8670,7 +8785,7 @@ RunService.RenderStepped:Connect(function()
 		return
 	end
 	local menus = playerGui:FindFirstChild("Menus")
-	current.board.Enabled = GameSettings.get("indicators") and not (menus and menus:GetAttribute("Open"))
+	current.board.Enabled = GameSettings.get("indicators") and not (menus and (menus:GetAttribute("Open") or menus:GetAttribute("Board")))
 	current.fill.Size = UDim2.fromScale(math.clamp(left / (player:GetAttribute("ComboWindow") or 5), 0, 1), 1)
 end)
 ]]></string>
@@ -8954,7 +9069,7 @@ local function label(parent, value, position, size, color)
 end
 
 local function card(parent, upgrade, column, row)
-	local frame = box("Frame", parent, UDim2.fromOffset(6 + column * 129, 44 + row * 137), UDim2.fromOffset(123, 132), CARD)
+	local frame = box("Frame", parent, UDim2.fromOffset(6 + column * 129, 3 + row * 137), UDim2.fromOffset(123, 132), CARD)
 	label(frame, upgrade.name, UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 24), upgrade.color)
 	local amount = label(frame, "", UDim2.fromOffset(4, 30), UDim2.new(1, -8, 0, 20))
 	local pips = {}
@@ -9037,8 +9152,19 @@ shade()
 label(panel, "Upgrades", UDim2.fromOffset(110, 6), UDim2.new(1, -220, 0, 32))
 local back = box("TextButton", panel, UDim2.new(1, -90, 0, 6), UDim2.fromOffset(82, 32), rgb(200, 84, 92))
 label(back, "Back", UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 24))
+-- scrolls, as there are more than two rows of cards
+local cards = make("ScrollingFrame", panel, {
+	Position = UDim2.fromOffset(0, 41),
+	Size = UDim2.new(1, 0, 1, -45),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 4,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+})
 for index, upgrade in Config.List do
-	card(panel, upgrade, (index - 1) % 4, (index - 1) // 4)
+	card(cards, upgrade, (index - 1) % 4, (index - 1) // 4)
 end
 
 back.Activated:Connect(function()
@@ -10221,6 +10347,9 @@ local function show(visible, quiet)
 		return
 	end
 	shown = visible
+	if menus then
+		menus:SetAttribute("Board", visible) -- pauses the game, like the other windows
+	end
 	if not quiet then
 		Sfx.play(if visible then "Click" else "Close")
 	end
@@ -10303,7 +10432,7 @@ recolor()
 ]]></string>
           <int64 name="SourceAssetId">-1</int64>
           <BinaryString name="Tags"></BinaryString>
-          <UniqueId name="UniqueId">0c581015e4202a80cb1c650c00000001</UniqueId>
+          <UniqueId name="UniqueId">75c0fb3491ce1983cb1c672200000001</UniqueId>
         </Properties>
       </Item>
     </Item>
@@ -13523,6 +13652,47 @@ return {
 	CandyLand = {
 		{ name = "Gummy Slime", color = rgb(255, 96, 150), accent = rgb(255, 250, 244), accessory = "Sprinkles", health = 125, scale = 1 },
 	},
+
+	-- World 2: an alien for each planet. Health and scale match the biome each planet is based on.
+	Verdara = {
+		{ name = "Antenna Alien", color = rgb(232, 84, 196), accent = rgb(255, 232, 90), glow = rgb(235, 255, 190), eyes = "Triple", accessory = "Antennae", health = 100, scale = 1 },
+	},
+	Aquaris = {
+		{ name = "Fin Alien", color = rgb(255, 130, 110), accent = rgb(110, 250, 225), glow = rgb(225, 255, 255), eyes = "Almond", accessory = "Fins", health = 100, scale = 1 },
+	},
+	Junglon = {
+		{ name = "Stalk Alien", color = rgb(188, 230, 60), accent = rgb(190, 90, 235), glow = rgb(255, 255, 255), eyes = "Stalks", accessory = "Fronds", health = 125, scale = 1.1 },
+	},
+	Lunaris = {
+		{ name = "Moon Martian", color = rgb(108, 224, 112), accent = rgb(58, 150, 90), glow = rgb(190, 255, 250), eyes = "Almond", accessory = "Craters", health = 150, scale = 1.15 },
+	},
+	Rustara = {
+		{ name = "Beacon Alien", color = rgb(48, 196, 196), accent = rgb(255, 214, 70), glow = rgb(255, 250, 225), eyes = "Cyclops", accessory = "Beacon", health = 125, scale = 1.05 },
+	},
+	Glacion = {
+		{ name = "Frost Invader", color = rgb(112, 92, 214), accent = rgb(190, 248, 255), glow = rgb(140, 255, 255), eyes = "Quad", accessory = "IceFrill", health = 150, scale = 1.1 },
+	},
+	Saturnia = {
+		{ name = "Ringed Alien", color = rgb(130, 96, 224), accent = rgb(255, 204, 96), glow = rgb(255, 245, 200), eyes = "Cyclops", accessory = "Ring", health = 125, scale = 1 },
+	},
+	Toxis = {
+		{ name = "Toxic Mutant", color = rgb(128, 62, 164), accent = rgb(184, 255, 50), glow = rgb(210, 255, 80), eyes = "Triple", accessory = "Pustules", health = 150, scale = 1.2 },
+	},
+	Rosalia = {
+		{ name = "Feeler Alien", color = rgb(90, 196, 250), accent = rgb(255, 74, 150), glow = rgb(255, 255, 255), eyes = "Almond", accessory = "Feelers", health = 125, scale = 1 },
+	},
+	Pyron = {
+		{ name = "Magma Invader", color = rgb(240, 178, 40), accent = rgb(255, 82, 40), glow = rgb(255, 80, 40), eyes = "Visor", accessory = "Horns", health = 175, scale = 1.15 },
+	},
+	Prisma = {
+		{ name = "Prism Being", color = rgb(226, 236, 255), accent = rgb(92, 232, 232), glow = rgb(255, 120, 220), eyes = "Quad", accessory = "Orbit", health = 175, scale = 1.1 },
+	},
+	Sporus = {
+		{ name = "Brain Alien", color = rgb(150, 206, 150), accent = rgb(255, 130, 160), glow = rgb(255, 236, 90), eyes = "Stalks", accessory = "Brain", health = 150, scale = 1.1 },
+	},
+	Nebulon = {
+		{ name = "Saucer Alien", color = rgb(46, 52, 112), accent = rgb(255, 100, 200), glow = rgb(120, 255, 190), eyes = "Visor", accessory = "Saucer", health = 125, scale = 1 },
+	},
 }
 ]]></string>
           <int64 name="SourceAssetId">-1</int64>
@@ -14038,9 +14208,249 @@ local function brighten(color)
 	return Color3.fromHSV(hue, saturation * 0.85, math.min(value * 1.25 + 0.1, 1))
 end
 
+-- World 2 aliens: each kind picks its eyes here and its features from `accessories`
+local alienEyes = {}
+
+-- a point on the front of the body, pushed `out` studs forward
+local function front(x, y, out)
+	local radius = surface(y)
+	return Vector3.new(x, y, -math.sqrt(math.max(radius * radius - x * x, 0.25)) - (out or 0))
+end
+
+-- a round eyeball with a pupil and glint
+local function eyeball(list, rng, center, size, white, pupil)
+	MapGenerator.blob(list, rng, center, size, white, 0)
+	MapGenerator.blob(list, rng, center + Vector3.new(0, 0, -size * 0.75), size * 0.5, pupil, 0)
+	MapGenerator.blob(list, rng, center + Vector3.new(size * 0.18, size * 0.2, -size * 1.18), size * 0.16, WHITE, 0)
+end
+
+local function smile(list, y, width)
+	MapGenerator.prism(list, front(-width, y + 0.12, 0.08), front(0, y - 0.08, 0.1), 0.11, 0.11, 5, DARK, 0)
+	MapGenerator.prism(list, front(0, y - 0.08, 0.1), front(width, y + 0.12, 0.08), 0.11, 0.11, 5, DARK, 0)
+end
+
+function alienEyes.Cyclops(list, rng, glow)
+	eyeball(list, rng, front(0, 2, -0.15), 0.85, glow, DARK)
+	smile(list, 0.85, 0.45)
+end
+
+function alienEyes.Triple(list, rng, glow)
+	for _, eye in { { -1, 1.75, 0.42 }, { 0, 2.45, 0.5 }, { 1, 1.75, 0.42 } } do
+		eyeball(list, rng, front(eye[1], eye[2]), eye[3], glow, DARK)
+	end
+	smile(list, 1, 0.4)
+end
+
+function alienEyes.Quad(list, rng, glow)
+	for _, side in { -1, 1 } do
+		eyeball(list, rng, front(side * 0.6, 2.25), 0.38, glow, DARK)
+		eyeball(list, rng, front(side * 1.35, 1.65), 0.3, glow, DARK)
+	end
+	smile(list, 1.05, 0.35)
+end
+
+-- the classic slanted, glossy eyes
+function alienEyes.Almond(list, rng, glow)
+	for _, side in { -1, 1 } do
+		local inner, middle, outer = front(side * 0.25, 1.55, 0.05), front(side * 0.85, 2.05, 0.2), front(side * 1.6, 2.6, 0.05)
+		MapGenerator.prism(list, inner, middle, 0.08, 0.55, 8, DARK, 0)
+		MapGenerator.prism(list, middle, outer, 0.55, 0.08, 8, DARK, 0)
+		MapGenerator.blob(list, rng, middle + Vector3.new(side * 0.1, 0.18, -0.5), 0.14, glow, 0)
+	end
+	smile(list, 0.95, 0.22)
+end
+
+-- eyes on stems that stick up from the head
+function alienEyes.Stalks(list, rng, glow, body)
+	for _, side in { -1, 1 } do
+		local top = Vector3.new(side * 1.5, 4.5 + side * 0.25, -0.9)
+		MapGenerator.prism(list, Vector3.new(side * 0.9, 2.8, -0.6), top, 0.3, 0.2, 6, body, 0)
+		eyeball(list, rng, top, 0.55, glow, DARK)
+	end
+	smile(list, 1.5, 0.8)
+end
+
+-- one glowing band across the face
+function alienEyes.Visor(list, rng, glow)
+	local points = { front(-1.6, 2.1, 0.1), front(-0.6, 2.05, 0.2), front(0.6, 2.05, 0.2), front(1.6, 2.1, 0.1) }
+	for i = 1, #points - 1 do
+		MapGenerator.prism(list, points[i], points[i + 1], 0.45, 0.45, 6, DARK, 0)
+		local forward = Vector3.new(0, 0, -0.4)
+		MapGenerator.prism(list, points[i] + forward, points[i + 1] + forward, 0.18, 0.18, 4, glow, 0)
+	end
+	smile(list, 1, 0.3)
+end
+
+local function alienFace(list, rng, kind, body)
+	alienEyes[kind.eyes](list, rng, kind.glow, body)
+end
+
+-- a bent stem from the head with a glowing ball on the end
+local function antenna(list, rng, x, height, color)
+	local bend = Vector3.new(x * 1.2, 3.1 + height * 0.65, 0)
+	local tip = Vector3.new(x * 1.9, 3.1 + height, -0.2)
+	MapGenerator.prism(list, Vector3.new(x * 0.7, 3, 0), bend, 0.18, 0.13, 5, DARK, 0)
+	MapGenerator.prism(list, bend, tip, 0.13, 0.1, 5, DARK, 0)
+	MapGenerator.blob(list, rng, tip, 0.42, color, 0)
+end
+
+-- a spot on the skin; `angle` 0 is the right side, 90 the back
+local function spot(list, rng, angle, y, size, color)
+	local radius, turn = surface(y), math.rad(angle)
+	MapGenerator.blob(list, rng, Vector3.new(math.cos(turn) * radius, y, math.sin(turn) * radius), size, color, 0.1)
+end
+
+function accessories.Antennae(list, rng, color)
+	for _, side in { -1, 1 } do
+		antenna(list, rng, side * 0.8, 2, color)
+	end
+	for _, data in { { -10, 1.2 }, { 30, 2.2 }, { 150, 2 }, { 190, 1 } } do
+		spot(list, rng, data[1], data[2], 0.35, color)
+	end
+end
+
+function accessories.Fins(list, rng, color)
+	for _, side in { -1, 1 } do
+		local base = Vector3.new(side * 2.3, 1.6, 0.2)
+		MapGenerator.prism(list, base, base + Vector3.new(side * 1.6, 1.2, 0.5), 0.7, 0, 3, color, 0)
+		MapGenerator.prism(list, base, base + Vector3.new(side * 1.5, -0.2, 0.7), 0.5, 0, 3, color, 0)
+	end
+	for k = 0, 3 do
+		local base = Vector3.new(0, 3.4 - k * k * 0.18, k * 0.65)
+		MapGenerator.prism(list, base, base + Vector3.new(0, 1.5 - k * 0.25, 0.5), 0.5, 0, 3, color, 0)
+	end
+end
+
+function accessories.Fronds(list, rng, color)
+	for _, angle in { 40, 90, 140, 200, 340 } do
+		local turn = math.rad(angle)
+		local out = Vector3.new(math.cos(turn), 0, math.sin(turn))
+		local base = out * 1.3 + UP * 2.9
+		local bend = base + out * 0.9 + UP * 1.1
+		MapGenerator.prism(list, base, bend, 0.28, 0.2, 4, color, 0)
+		MapGenerator.prism(list, bend, bend + out * 1.1 - UP * 0.2, 0.2, 0, 4, color, 0)
+		MapGenerator.blob(list, rng, bend, 0.28, color:Lerp(WHITE, 0.4), 0)
+	end
+end
+
+function accessories.Beacon(list, rng, color)
+	antenna(list, rng, 0.01, 2.3, color)
+	-- ear-like receiver dishes
+	for _, side in { -1, 1 } do
+		local base = Vector3.new(side * 2.2, 2.2, 0)
+		MapGenerator.prism(list, base, base + Vector3.new(side * 0.5, 0.3, 0), 0.3, 0.3, 6, DARK, 0)
+		MapGenerator.prism(list, base + Vector3.new(side * 0.5, 0.3, 0), base + Vector3.new(side * 0.9, 0.55, 0), 0.4, 1, 8, color, 0)
+	end
+end
+
+function accessories.Craters(list, rng, color)
+	for _, data in { { 0, 1.5, 0.5 }, { 45, 2.6, 0.35 }, { 135, 1.2, 0.55 }, { 180, 2.4, 0.4 }, { 90, 2.3, 0.5 } } do
+		spot(list, rng, data[1], data[2], data[3], color)
+	end
+	antenna(list, rng, -0.8, 1.7, color)
+end
+
+function accessories.IceFrill(list, rng, color)
+	for k = 0, 6 do
+		local angle = math.rad(k * 30)
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local base = out * 1.4 + UP * 2.8
+		MapGenerator.prism(list, base, base + out * 1.1 + UP * (if k % 2 == 0 then 1.7 else 1), 0.42, 0, 4, color, 0)
+	end
+end
+
+function accessories.Ring(list, rng, color)
+	local function at(k, radius)
+		local angle = k / 16 * math.pi * 2
+		return Vector3.new(math.cos(angle) * radius, 1.35 + math.sin(angle) * 0.8, math.sin(angle) * radius)
+	end
+	for k = 0, 15 do
+		MapGenerator.prism(list, at(k, 3.8), at(k + 1, 3.8), 0.26, 0.26, 4, color, 0)
+		if k % 4 == 1 then
+			MapGenerator.blob(list, rng, at(k + 0.5, 3.8), 0.45, color:Lerp(WHITE, 0.4), 0.15)
+		end
+	end
+	for _, side in { -1, 1 } do
+		antenna(list, rng, side * 0.45, 1.5, color)
+	end
+end
+
+function accessories.Pustules(list, rng, color)
+	for _, data in { { -0.9, 3, 0.4, 0.65 }, { 0.8, 3.15, -0.3, 0.45 }, { 0.3, 3.5, 0.7, 0.5 } } do
+		MapGenerator.blob(list, rng, Vector3.new(data[1], data[2], data[3]), data[4], color, 0.15)
+	end
+	for _, data in { { 0, 1, 0.45 }, { 40, 2.3, 0.3 }, { 140, 1.6, 0.5 }, { 200, 2.5, 0.35 } } do
+		spot(list, rng, data[1], data[2], data[3], color)
+	end
+	for _, x in { -0.45, 0.45 } do
+		MapGenerator.prism(list, Vector3.new(x, 1, -2.75), Vector3.new(x, 0.3, -2.95), 0.18, 0, 4, color, 0)
+	end
+end
+
+-- antennae that curl over and end in little hearts of two balls
+function accessories.Feelers(list, rng, color)
+	for _, side in { -1, 1 } do
+		local bend = Vector3.new(side * 1.1, 4.8, -0.2)
+		local tip = Vector3.new(side * 2.2, 4.4, -0.4)
+		MapGenerator.prism(list, Vector3.new(side * 0.6, 3, 0), bend, 0.16, 0.12, 5, DARK, 0)
+		MapGenerator.prism(list, bend, tip, 0.12, 0.1, 5, DARK, 0)
+		for _, half in { -0.2, 0.2 } do
+			MapGenerator.blob(list, rng, tip + Vector3.new(half, 0, 0), 0.34, color, 0)
+		end
+	end
+end
+
+function accessories.Horns(list, rng, color)
+	for _, side in { -1, 1 } do
+		local base = Vector3.new(side * 1.4, 2.8, 0)
+		local bend = base + Vector3.new(side * 1.1, 0.9, 0)
+		MapGenerator.prism(list, base, bend, 0.55, 0.38, 6, DARK, 0)
+		MapGenerator.prism(list, bend, bend + Vector3.new(-side * 0.1, 1.4, -0.3), 0.38, 0, 6, color, 0)
+	end
+	for k = 0, 2 do
+		MapGenerator.prism(list, Vector3.new(0, 3.3 - k * 0.4, k * 0.8), Vector3.new(0, 4.3 - k * 0.45, k * 0.95), 0.35, 0, 4, color, 0)
+	end
+end
+
+-- gems floating around the head
+function accessories.Orbit(list, rng, color)
+	for k = 0, 4 do
+		local angle = math.rad(k * 72 + 18)
+		local center = Vector3.new(math.cos(angle) * 2.5, 3.9 + (k % 2) * 0.5, math.sin(angle) * 2.5)
+		local shade = if k % 2 == 0 then color else color:Lerp(WHITE, 0.45)
+		MapGenerator.prism(list, center, center + UP * 0.6, 0.38, 0, 4, shade, 0)
+		MapGenerator.prism(list, center, center - UP * 0.6, 0.38, 0, 4, shade, 0)
+	end
+end
+
+-- a bulging brain with drooping tendrils
+function accessories.Brain(list, rng, color)
+	for _, data in { { -0.65, 3.3, -0.2 }, { 0.65, 3.3, -0.2 }, { -0.55, 3.45, 0.7 }, { 0.55, 3.45, 0.7 }, { 0, 3.75, 0.2 } } do
+		MapGenerator.blob(list, rng, Vector3.new(data[1], data[2], data[3]), 0.85, color, 0.18)
+	end
+	for _, side in { -1, 1 } do
+		local base = Vector3.new(side * 2.4, 1.8, -0.4)
+		local bend = base + Vector3.new(side * 0.9, -0.2, -0.3)
+		MapGenerator.prism(list, base, bend, 0.3, 0.22, 5, color, 0)
+		MapGenerator.prism(list, bend, bend + Vector3.new(side * 0.3, -1.3, -0.2), 0.22, 0.05, 5, color, 0)
+	end
+end
+
+-- a saucer dome with stars on the skin
+function accessories.Saucer(list, rng, color)
+	MapGenerator.prism(list, Vector3.new(0, 3.2, 0), Vector3.new(0, 3.55, 0), 1.2, 2.1, 10, color, 0)
+	MapGenerator.prism(list, Vector3.new(0, 3.55, 0), Vector3.new(0, 3.75, 0), 2.1, 1.1, 10, color:Lerp(WHITE, 0.3), 0)
+	MapGenerator.blob(list, rng, Vector3.new(0, 3.85, 0), 0.85, rgb(150, 240, 255), 0)
+	antenna(list, rng, 0.01, 2.6, rgb(255, 230, 90))
+	for _, data in { { -20, 1.4 }, { 20, 2.4 }, { 60, 1 }, { 120, 2 }, { 160, 0.9 }, { 205, 2.1 } } do
+		spot(list, rng, data[1], data[2], 0.18, rgb(255, 255, 255))
+	end
+end
+
 local SlimeModel = {
 	addBody = addBody,
 	addFace = addFace,
+	alienFace = alienFace,
 	accessories = accessories,
 	meshTemplate = meshTemplate,
 }
@@ -15893,9 +16303,9 @@ return Animations
           <string name="Source"><![CDATA[local rgb = Color3.fromRGB
 
 local AbilityConfig = {
-	SlotCount = 2,
+	SlotCount = 3,
 	MaxLevel = 5,
-	DefaultSlots = { "Heal", "" },
+	DefaultSlots = { "Heal", "", "" },
 	BurnTime = 3,
 	BurnTick = 0.5,
 	Costs = { 1, 1.5, 2.5, 4, 6 },
@@ -16080,6 +16490,7 @@ local UpgradeConfig = {
 		{ id = "PetDamage", name = "Pet Damage", base = 1, step = 0.1, price = 75, format = "%.1fx", color = rgb(255, 180, 110) },
 		{ id = "PetDodge", name = "Pet Dodge", base = 0, step = 3, price = 60, format = "%.0f%%", color = rgb(214, 170, 255) },
 		{ id = "PetHealth", name = "Pet Health", base = 1, step = 0.1, price = 60, format = "%.1fx", color = rgb(255, 150, 190) },
+		{ id = "CoinMagnet", name = "Coin Magnet", base = 1, step = 0.2, price = 50, format = "%.1fx", color = rgb(255, 215, 90) },
 	},
 }
 
@@ -17717,11 +18128,11 @@ local function spawnSlime(index, record, avoid)
 			continue
 		end
 
-		local biome = Biomes.base(MapGenerator.biomeName(seed, z))
+		local biome = MapGenerator.biomeName(seed, z)
 		local choice = rng:NextInteger(1, #SlimeKinds[biome])
 		local size = Variants.pick(segmentAt(z), rng:NextNumber())
 		local slime = makeSlime(biome, choice, size, rng:NextInteger(1, #Variants.Shades), position, record)
-		if biome == "Snowfield" then
+		if Biomes.base(biome) == "Snowfield" then
 			slime.side = if position.X >= center.X then 1 else -1
 			waiting[slime] = true
 		else
@@ -17816,7 +18227,7 @@ local function ambush(entry, record, now)
 	if not landing then
 		return
 	end
-	local biome = Biomes.base(MapGenerator.biomeName(seed, landing.Z))
+	local biome = MapGenerator.biomeName(seed, landing.Z)
 	local choice = rng:NextInteger(1, #SlimeKinds[biome])
 	local size = Variants.pick(segmentAt(landing.Z), rng:NextNumber())
 	local slime = makeSlime(biome, choice, size, rng:NextInteger(1, #Variants.Shades), source, record)
@@ -18517,7 +18928,7 @@ local function spawnBoss(segment, record, now)
 		return nil
 	end
 	local stats = Variants.boss(segment)
-	local biome = Biomes.base(MapGenerator.biomeName(seed, z))
+	local biome = MapGenerator.biomeName(seed, z)
 	local scale = SlimeKinds[biome][1].scale * SIZE * stats.scale
 
 	local config = Instance.new("Configuration")
@@ -18626,7 +19037,7 @@ local function petSpit(from, to, duration, target, amount, player, color)
 	nextBlob += 1
 	local now = workspace:GetServerTimeNow()
 	duration = math.max(duration, 0.15)
-	petBlobs[{ id = nextBlob, from = from, to = to, lands = now + duration, target = target, damage = amount, player = player, color = color }] = true
+	petBlobs[{ pet = true, id = nextBlob, from = from, to = to, lands = now + duration, target = target, damage = amount, player = player, color = color }] = true
 	spitRemote:FireAllClients(nextBlob, from, to, duration, now, color)
 end
 
@@ -18640,13 +19051,16 @@ local function landPetBlobs(now)
 		-- a slime that hopped well clear has dodged it
 		if alive[slime] and (blob.sure or flat(SlimeMotion.sample(slime.config, now) - blob.to).Magnitude < slime.radius + 4) then
 			damage(slime, blob.damage, blob.from, blob.player, 1)
+			if blob.pet and alive[slime] then
+				AbilityCombat.ignite(blob.player, slime)
+			end
 		end
 		splatRemote:FireAllClients(blob.id, blob.to, nil, blob.color, nil)
 	end
 end
 
 local nextManage = 0
-local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt, burn = burn, clear = clear, petSpit = petSpit }
+local world = { alive = alive, damage = damage, ground = ground, segmentAt = segmentAt, burn = burn, clear = clear, petSpit = petSpit, ignite = AbilityCombat.ignite }
 
 while true do
 	local now = workspace:GetServerTimeNow()
@@ -18856,12 +19270,18 @@ return Hearts
           <BinaryString name="SerializedOverrides">
           </BinaryString>
           <string name="Source"><![CDATA[local DataStoreService = game:GetService("DataStoreService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local AUTOSAVE = 60
 local LIFETIME = 60
 local REACH = 24
+local DOUBLE_COINS_PASS = 2133077435
+
+local Upgrades = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
+
+local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
 
 local CoinService = {}
 
@@ -18929,6 +19349,23 @@ local function load(session)
 	end
 end
 
+-- DoubleCoins is only ever set to true, so a slow check cannot undo a purchase
+local function checkPass(player)
+	for attempt = 1, 4 do
+		local ok, owned = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, DOUBLE_COINS_PASS)
+		end)
+		if ok then
+			if owned then
+				player:SetAttribute("DoubleCoins", true)
+			end
+			return
+		end
+		warn("2x Coins check failed: " .. tostring(owned))
+		task.wait(attempt * 2)
+	end
+end
+
 local function join(player)
 	if sessions[player] then
 		return
@@ -18936,6 +19373,7 @@ local function join(player)
 	local session = { player = player, key = "p" .. player.UserId, stored = 0, pending = 0, loaded = not store }
 	sessions[player] = session
 	publish(session)
+	task.spawn(checkPass, player)
 	if store then
 		task.spawn(load, session)
 	end
@@ -19019,6 +19457,20 @@ function CoinService.drop(player, position, count)
 	end
 end
 
+-- whether one of the player's living pets is close enough to a drop to fetch it
+local function petNear(player, position, reach)
+	local pets = workspace:FindFirstChild("Pets")
+	local now = workspace:GetServerTimeNow()
+	for _, pet in if pets then pets:GetChildren() else {} do
+		if pet:GetAttribute("Owner") == player.UserId and not pet:GetAttribute("Dead") then
+			if (SlimeMotion.sample(pet, now) - position).Magnitude <= reach then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 remote.OnServerEvent:Connect(function(player, id)
 	local drop = type(id) == "number" and drops[id]
 	if not drop or drop.player ~= player or os.clock() > drop.expires then
@@ -19027,12 +19479,24 @@ remote.OnServerEvent:Connect(function(player, id)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if not root or not humanoid or humanoid.Health <= 0 or (root.Position - drop.position).Magnitude > REACH then
+	if not root or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	local reach = REACH * Upgrades.value(player, "CoinMagnet")
+	if (root.Position - drop.position).Magnitude > reach and not petNear(player, drop.position, reach) then
 		return
 	end
 	drops[id] = nil
-	remote:FireClient(player, "taken", id)
-	CoinService.add(player, 1)
+	-- doubled here, so every coin (kills, combos, bosses) counts twice for pass owners
+	local value = if player:GetAttribute("DoubleCoins") then 2 else 1
+	remote:FireClient(player, "taken", id, value)
+	CoinService.add(player, value)
+end)
+
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, bought)
+	if passId == DOUBLE_COINS_PASS and bought then
+		player:SetAttribute("DoubleCoins", true)
+	end
 end)
 
 Players.PlayerAdded:Connect(join)
@@ -19224,10 +19688,8 @@ local best = Instance.new("RemoteEvent")
 best.Name = "EquipBest"
 best.Parent = ReplicatedStorage
 
-local biomes = {}
-for biome in SlimeKinds do
-	table.insert(biomes, biome)
-end
+-- jars hold World 1 slimes only
+local biomes = table.clone(require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("Biomes")).Order)
 
 local rng = Random.new()
 local sessions = {}
@@ -19635,6 +20097,16 @@ local function create(player, root, value, segment)
 end
 
 local function hurt(pet, amount)
+	local config = pet.config
+	if (config:GetAttribute("ShieldUntil") or 0) > workspace:GetServerTimeNow() then
+		local left = config:GetAttribute("ShieldHealth") or 0
+		local blocked = math.min(left, amount)
+		amount -= blocked
+		config:SetAttribute("ShieldHealth", left - blocked)
+		if left - blocked <= 0 then
+			config:SetAttribute("ShieldUntil", 0)
+		end
+	end
 	PetState.hurt(pet.state, amount)
 	if pet.state.dead then
 		pet.strike = nil
@@ -19686,6 +20158,9 @@ local function move(pet, player, root, now, world)
 			local position = SlimeMotion.sample(slime.config, now)
 			if flat(position - from).Magnitude < slime.radius + 3 then
 				world.damage(slime, strike.damage, strike.origin, player)
+				if world.alive[slime] then
+					world.ignite(player, slime)
+				end
 				hurt(pet, RETALIATE)
 			end
 		end
@@ -19781,6 +20256,33 @@ function PetCombat.foes(now)
 		end
 	end
 	return list
+end
+
+-- a player's living pets, for abilities
+function PetCombat.living(player, now)
+	local list = {}
+	for _, pet in ipairs(pets[player] or {}) do
+		if not pet.state.dead then
+			table.insert(list, { pet = pet, position = SlimeMotion.sample(pet.config, now) })
+		end
+	end
+	return list
+end
+
+-- returns false if the pet was already at full health
+function PetCombat.heal(pet, amount)
+	local state = pet.state
+	if state.dead or state.health >= state.max then
+		return false
+	end
+	state.health = math.min(state.health + amount, state.max)
+	sync(pet)
+	return true
+end
+
+function PetCombat.shield(pet, amount, ends)
+	pet.config:SetAttribute("ShieldHealth", amount)
+	pet.config:SetAttribute("ShieldUntil", ends)
 end
 
 function PetCombat.reset(player)
@@ -20199,6 +20701,11 @@ local effect = Instance.new("RemoteEvent")
 effect.Name = "AbilityEffect"
 effect.Parent = ReplicatedStorage
 
+local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
+
+-- each pet's shockwave, compared with the player's
+local PET_WAVE = 0.6
+
 local AbilityCombat = {}
 
 local world = nil
@@ -20214,18 +20721,28 @@ end
 
 local casts = {}
 
-function casts.Heal(player, character, root, humanoid, ability, level)
-	if humanoid.Health >= humanoid.MaxHealth then
-		return false
+function casts.Heal(player, character, root, humanoid, ability, level, now)
+	local healed = false
+	if humanoid.Health < humanoid.MaxHealth then
+		humanoid.Health = math.min(humanoid.Health + ability.amount[level], humanoid.MaxHealth)
+		effect:FireAllClients("Heal", root.Position, 4, player)
+		healed = true
 	end
-	humanoid.Health = math.min(humanoid.Health + ability.amount[level], humanoid.MaxHealth)
-	effect:FireAllClients("Heal", root.Position, 4, player)
-	return true
+	for _, entry in PetCombat.living(player, now) do
+		if PetCombat.heal(entry.pet, ability.amount[level]) then
+			effect:FireAllClients("PetHeal", entry.position + Vector3.new(0, 1.5, 0), 3)
+			healed = true
+		end
+	end
+	return healed
 end
 
 function casts.Shield(player, character, root, humanoid, ability, level, now)
 	character:SetAttribute("ShieldHealth", ability.amount[level])
 	character:SetAttribute("ShieldUntil", now + ability.duration[level])
+	for _, entry in PetCombat.living(player, now) do
+		PetCombat.shield(entry.pet, ability.amount[level], now + ability.duration[level])
+	end
 	return true
 end
 
@@ -20233,18 +20750,32 @@ function casts.Shockwave(player, character, root, humanoid, ability, level, now)
 	if not world then
 		return false
 	end
-	local radius = ability.radius[level]
-	local hits = {}
-	for slime in world.alive do
-		local offset = SlimeMotion.sample(slime.config, now) - root.Position
-		if Vector3.new(offset.X, 0, offset.Z).Magnitude - slime.radius < radius and math.abs(offset.Y) < 10 then
-			table.insert(hits, slime)
+	local function wave(center, radius, amount, knock)
+		local hits = {}
+		for slime in world.alive do
+			local offset = SlimeMotion.sample(slime.config, now) - center
+			if Vector3.new(offset.X, 0, offset.Z).Magnitude - slime.radius < radius and math.abs(offset.Y) < 10 then
+				table.insert(hits, slime)
+			end
+		end
+		for _, slime in hits do
+			-- an earlier wave may have finished it off
+			if world.alive[slime] then
+				world.damage(slime, amount, center, player, knock)
+			end
 		end
 	end
-	for _, slime in hits do
-		world.damage(slime, Upgrades.damage(player, ability.amount[level]), root.Position, player, ability.knock[level])
-	end
+	local radius, knock = ability.radius[level], ability.knock[level]
+	local amount = Upgrades.damage(player, ability.amount[level])
+	wave(root.Position, radius, amount, knock)
 	effect:FireAllClients("Shockwave", root.Position, radius, player)
+	-- one extra shockwave's damage, split evenly among the living pets
+	local helpers = PetCombat.living(player, now)
+	for _, entry in helpers do
+		local center = entry.position + Vector3.new(0, 2.4, 0)
+		wave(center, radius * PET_WAVE, amount / #helpers, knock * PET_WAVE)
+		effect:FireAllClients("PetShockwave", center, radius * PET_WAVE)
+	end
 	return true
 end
 
@@ -20255,7 +20786,7 @@ function casts.Fire(player, character, root, humanoid, ability, level, now)
 end
 
 use.OnServerEvent:Connect(function(player, slot)
-	if (slot ~= 1 and slot ~= 2) or player:GetAttribute("Paused") then
+	if not table.find({ 1, 2, 3 }, slot) or player:GetAttribute("Paused") then
 		return
 	end
 	local id = Config.slots(player)[slot]
@@ -20435,6 +20966,10 @@ local function join(player)
 				session.levels = data.levels or {}
 				session.levels.Heal = math.max(session.levels.Heal or 0, 1)
 				session.slots = data.slots or session.slots
+				-- saves from before the third slot
+				for index = 1, Config.SlotCount do
+					session.slots[index] = session.slots[index] or ""
+				end
 			end
 			session.loaded = true
 			publish(player, session)
@@ -20491,7 +21026,7 @@ assign.OnServerEvent:Connect(function(player, id, slot)
 	if not session or type(id) ~= "string" or not session.levels[id] then
 		return
 	end
-	if slot ~= 1 and slot ~= 2 then
+	if not table.find({ 1, 2, 3 }, slot) then
 		return
 	end
 	local previous = table.find(session.slots, id)
@@ -20935,7 +21470,7 @@ end)
         </BinaryString>
         <int64 name="SourceAssetId">-1</int64>
         <BinaryString name="Tags"></BinaryString>
-        <UniqueId name="UniqueId">2fed83279385218bcb1c650c00000000</UniqueId>
+        <UniqueId name="UniqueId">623168b7d7d2fbdacb1c672200000000</UniqueId>
       </Properties>
       <Item class="Script" referent="164">
         <Properties>
@@ -21161,7 +21696,7 @@ end
 ]]></string>
           <int64 name="SourceAssetId">-1</int64>
           <BinaryString name="Tags"></BinaryString>
-          <UniqueId name="UniqueId">2deb82254024fd1dcb1c650c00000002</UniqueId>
+          <UniqueId name="UniqueId">451a515982ae28d2cb1c672200000002</UniqueId>
         </Properties>
       </Item>
     </Item>
