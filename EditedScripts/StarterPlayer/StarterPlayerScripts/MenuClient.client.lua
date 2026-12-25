@@ -11,6 +11,8 @@ local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild(
 
 local RebirthConfig = require(ReplicatedStorage:WaitForChild("Rebirth"):WaitForChild("RebirthConfig"))
 
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
+
 local rgb = Color3.fromRGB
 local WHITE = rgb(255, 255, 255)
 local INK = PolyArt.Ink
@@ -470,12 +472,142 @@ function builders.Rebirth(body)
 	end)
 end
 
+function builders.Settings(body)
+	local ON, OFF = rgb(96, 196, 92), rgb(140, 130, 150)
+	local function name(value, row)
+		local label = text(body, value, UDim2.fromOffset(180, 30), UDim2.fromOffset(110, 18 + row * 44), 22)
+		label.TextXAlignment = Enum.TextXAlignment.Left
+	end
+	local function round(instance, radius)
+		make("UICorner", instance, { CornerRadius = UDim.new(0, radius) })
+		make("UIStroke", instance, { Color = INK, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+		return instance
+	end
+	local refreshers = {}
+	local dragging = nil
+
+	for row, info in { { "Master volume", "master" }, { "Music volume", "music" }, { "SFX volume", "sfx" } } do
+		local title, key = info[1], info[2]
+		name(title, row - 1)
+		local y = 18 + (row - 1) * 44
+		-- taller than the bar it shows, so a finger can grab it
+		local hit = make("TextButton", body, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromOffset(220, y),
+			Size = UDim2.fromOffset(220, 36),
+			BackgroundTransparency = 1,
+			Text = "",
+		})
+		hit:SetAttribute("Still", true)
+		hit:SetAttribute("Silent", true)
+		local track = round(make("Frame", hit, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromScale(0, 0.5),
+			Size = UDim2.new(1, 0, 0, 14),
+			BackgroundColor3 = rgb(84, 70, 110),
+			BorderSizePixel = 0,
+		}), 7)
+		local fill = make("Frame", track, { BackgroundColor3 = ON, BorderSizePixel = 0 })
+		make("UICorner", fill, { CornerRadius = UDim.new(0, 7) })
+		local knob = round(make("Frame", track, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(24, 24),
+			BackgroundColor3 = WHITE,
+			BorderSizePixel = 0,
+		}), 12)
+		local percent = text(body, "", UDim2.fromOffset(64, 28), UDim2.fromOffset(484, y), 20, CREAM)
+		local function drag(x)
+			local amount = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+			GameSettings.set(key, math.floor(amount * 20 + 0.5) / 20)
+		end
+		hit.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = drag
+				drag(input.Position.X)
+			end
+		end)
+		table.insert(refreshers, function()
+			local value = GameSettings.get(key)
+			fill.Size = UDim2.fromScale(value, 1)
+			knob.Position = UDim2.fromScale(value, 0.5)
+			percent.Text = `{math.floor(value * 100 + 0.5)}%`
+		end)
+	end
+
+	for row, info in { { "Visual effects", "vfx" }, { "Indicators", "indicators" }, { "Hit flash", "flash" } } do
+		local title, key = info[1], info[2]
+		name(title, row + 2)
+		local button = round(make("TextButton", body, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromOffset(220, 18 + (row + 2) * 44),
+			Size = UDim2.fromOffset(96, 34),
+			BorderSizePixel = 0,
+			Text = "",
+		}), 12)
+		local label = text(button, "", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 20)
+		button.Activated:Connect(function()
+			GameSettings.set(key, not GameSettings.get(key))
+		end)
+		table.insert(refreshers, function()
+			local on = GameSettings.get(key)
+			button.BackgroundColor3 = if on then ON else OFF
+			label.Text = if on then "On" else "Off"
+		end)
+	end
+
+	name("Flash color", 6)
+	for index, color in GameSettings.FlashColors do
+		local swatch = round(make("TextButton", body, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromOffset(220 + (index - 1) * 46, 18 + 6 * 44),
+			Size = UDim2.fromOffset(34, 34),
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			Text = "",
+		}), 10)
+		local mark = make("Frame", swatch, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(12, 12),
+			BackgroundColor3 = INK,
+			BorderSizePixel = 0,
+		})
+		make("UICorner", mark, { CornerRadius = UDim.new(1, 0) })
+		swatch.Activated:Connect(function()
+			GameSettings.set("flashColor", index)
+		end)
+		table.insert(refreshers, function()
+			mark.Visible = GameSettings.get("flashColor") == index
+		end)
+	end
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			dragging(input.Position.X)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = nil
+		end
+	end)
+
+	local function refresh()
+		for _, update in refreshers do
+			update()
+		end
+	end
+	GameSettings.Changed:Connect(refresh)
+	refresh()
+end
+
 local menus = {
 	{ name = "Inventory", key = Enum.KeyCode.B, hint = "B", color = rgb(236, 140, 62) },
 	{ name = "Trade", key = Enum.KeyCode.T, hint = "T", color = rgb(84, 170, 240) },
 	{ name = "Shop", key = Enum.KeyCode.G, hint = "G", color = rgb(96, 196, 92) },
 	{ name = "Teleport", key = Enum.KeyCode.Y, hint = "Y", color = rgb(150, 110, 230), right = true },
 	{ name = "Rebirth", key = Enum.KeyCode.R, hint = "R", color = rgb(255, 120, 190), right = true, wide = true },
+	{ name = "Settings", key = Enum.KeyCode.P, color = rgb(196, 208, 224), top = true },
 }
 local sideButtons = {}
 
@@ -493,7 +625,7 @@ local HOME = UDim2.fromScale(0.5, 0.52)
 local BELOW = UDim2.fromScale(0.5, 1.6)
 local LEFT = UDim2.fromScale(-0.6, 0.52)
 local RIGHT = UDim2.fromScale(1.6, 0.52)
-local ORDER = { Inventory = 1, Trade = 2, Shop = 3, Teleport = 4, Rebirth = 5 }
+local ORDER = { Inventory = 1, Trade = 2, Shop = 3, Teleport = 4, Rebirth = 5, Settings = 6 }
 
 local function slide(window, goal, direction, hide)
 	local tween = TweenService:Create(window, TweenInfo.new(0.45, Enum.EasingStyle.Back, direction), { Position = goal })
@@ -552,6 +684,9 @@ make("UIListLayout", bar, { Padding = UDim.new(0, 18), SortOrder = Enum.SortOrde
 local halfImage = panelImage(85, 85, BASE, 20, 5)
 local wideImage = panelImage(180, 64, BASE, 16, 53)
 
+-- wrapped in a frame: scripts treat image buttons directly in this gui as open windows
+local corner = make("Frame", gui, { Name = "SettingsAnchor", BackgroundTransparency = 1, Size = UDim2.fromOffset(52, 52) })
+
 for order, menu in menus do
 	local width, height = 88, 88
 	if menu.wide then
@@ -560,7 +695,7 @@ for order, menu in menus do
 		width, height = 85, 85
 	end
 	local picture = if menu.wide then wideImage elseif menu.right then halfImage else buttonImage
-	local button = art("ImageButton", bar, picture, BASE, {
+	local button = art("ImageButton", if menu.top then corner else bar, picture, BASE, {
 		Name = menu.name,
 		LayoutOrder = order,
 		Size = UDim2.fromOffset(width, height),
@@ -574,7 +709,15 @@ for order, menu in menus do
 			Size = if menu.wide then UDim2.fromOffset(50, 50) else UDim2.fromOffset(60, 60),
 		})
 	end
-	if menu.wide then
+	if menu.top then
+		-- small, icon only, and it follows the size of its anchor
+		button.Size = UDim2.fromScale(1, 1)
+		local gear = button:FindFirstChildOfClass("ImageLabel")
+		if gear then
+			gear.Position = UDim2.fromScale(0.5, 0.5)
+			gear.Size = UDim2.fromScale(0.72, 0.72)
+		end
+	elseif menu.wide then
 		text(button, menu.name, UDim2.fromOffset(116, 30), UDim2.new(0, 114, 0.5, 0), 26)
 	else
 		text(button, menu.name, UDim2.fromOffset(if menu.right then 85 else 96, 24), UDim2.new(0.5, 0, 1, -8), if menu.right then 17 else 19)
@@ -582,7 +725,7 @@ for order, menu in menus do
 	if menu.right then
 		table.insert(sideButtons, button)
 	end
-	if UserInputService.KeyboardEnabled then
+	if UserInputService.KeyboardEnabled and menu.hint then
 		text(button, menu.hint, UDim2.fromOffset(20, 20), UDim2.fromOffset(if menu.wide then 164 else 16, 14), 14, CREAM)
 	end
 
@@ -783,6 +926,20 @@ local function recolor(biome, instant)
 		end
 	end
 end
+
+task.spawn(function()
+	local holder = player.PlayerGui:WaitForChild("BiomeProgress"):WaitForChild("Holder")
+	local function follow()
+		local size = math.clamp(holder.AbsoluteSize.Y, 34, 56)
+		local spot = holder.AbsolutePosition - gui.AbsolutePosition
+		corner.Size = UDim2.fromOffset(size, size)
+		corner.Position = UDim2.fromOffset(spot.X + holder.AbsoluteSize.X + 8, spot.Y + (holder.AbsoluteSize.Y - size) / 2)
+	end
+	holder:GetPropertyChangedSignal("AbsolutePosition"):Connect(follow)
+	holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(follow)
+	gui:GetPropertyChangedSignal("AbsolutePosition"):Connect(follow)
+	follow()
+end)
 
 while not ReplicatedStorage:GetAttribute("MapSeed") do
 	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
