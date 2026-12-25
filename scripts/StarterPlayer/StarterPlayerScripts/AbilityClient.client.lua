@@ -1,3 +1,4 @@
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -413,7 +414,7 @@ local function effectPart(className, color, material, transparency)
 end
 
 local function spark(position, velocity, size, life, color, gravity)
-	if #particles >= 140 then
+	if #particles >= 140 or not GameSettings.get("vfx") then
 		return
 	end
 	local parts = table.remove(pool)

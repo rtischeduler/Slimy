@@ -1,4 +1,5 @@
 -- Draws spat slime, the splat where it lands, and the mess on screen when it hits you.
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -39,7 +40,7 @@ local function fade(object, duration, goal)
 end
 
 local function burst(position, color, lasts)
-	for _ = 1, 10 do
+	for _ = 1, if GameSettings.get("vfx") then 10 else 0 do
 		local drop = ball(color, rng:NextNumber(0.35, 0.9), position)
 		local out = Vector3.new(rng:NextNumber(-4, 4), rng:NextNumber(-1.5, 3), rng:NextNumber(-4, 4))
 		fade(drop, 0.45, { Position = position + out, Size = Vector3.zero })
@@ -74,6 +75,9 @@ local function circle(parent, color, position, size)
 end
 
 local function splatScreen(color)
+	if not GameSettings.get("vfx") then
+		return
+	end
 	for _ = 1, 3 do
 		-- off to the sides, so you can still see where you are going
 		local x = if rng:NextNumber() < 0.5 then rng:NextNumber(0.05, 0.32) else rng:NextNumber(0.68, 0.95)

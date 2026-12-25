@@ -56,6 +56,7 @@ local holder = make("Frame", gui, {
 	Position = UDim2.new(0.5, 0, 0, 4),
 	Size = UDim2.fromOffset(WIDTH, HEIGHT),
 })
+holder.Name = "Holder" -- the settings button sits beside it
 local holderScale = make("UIScale", holder, {})
 
 local panelImage = PolyArt.image(PolyArt.panel(WIDTH, HEIGHT, rgb(225, 225, 225), 18, 61))

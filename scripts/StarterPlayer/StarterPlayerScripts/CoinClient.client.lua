@@ -205,6 +205,14 @@ remote.OnClientEvent:Connect(function(kind, id, position)
 		flying += 1
 		render()
 		Sfx.play("CoinPickup")
+	elseif kind == "clear" then
+		for key, coin in coins do
+			if coin.taken then
+				flying -= 1
+			end
+			remove(key)
+		end
+		render()
 	end
 end)
 

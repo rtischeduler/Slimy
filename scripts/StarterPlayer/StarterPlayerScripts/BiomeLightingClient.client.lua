@@ -1,3 +1,4 @@
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -62,7 +63,7 @@ local function setSky(biome)
 			for _, face in { "Bk", "Dn", "Ft", "Lf", "Rt", "Up" } do
 				sky["Skybox" .. face] = ""
 			end
-			sky.StarCount = 5000
+			sky.StarCount = if GameSettings.get("vfx") then 5000 else 0
 		end
 		return
 	end
@@ -115,6 +116,12 @@ end
 local current = nil
 local spaceSince = nil
 
+GameSettings.Changed:Connect(function(key)
+	if key == "vfx" then
+		current = nil -- repaint the sky
+	end
+end)
+
 while true do
 	local point = position()
 	-- the rocket looks ahead to the planet before the character gets there
@@ -133,7 +140,7 @@ while true do
 			for _, face in { "Bk", "Dn", "Ft", "Lf", "Rt", "Up" } do
 				sky["Skybox" .. face] = ""
 			end
-			sky.StarCount = 5000
+			sky.StarCount = if GameSettings.get("vfx") then 5000 else 0
 		end
 		current = nil -- repaint whole on the way out
 	elseif point then

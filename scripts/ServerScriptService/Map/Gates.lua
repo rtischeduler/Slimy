@@ -6,6 +6,7 @@ local Config = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapCo
 local Variants = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
 local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
 local Biomes = require(ReplicatedStorage.Map:WaitForChild("Biomes"))
+local RebirthConfig = require(ReplicatedStorage:WaitForChild("Rebirth"):WaitForChild("RebirthConfig"))
 local ProgressStore = require(script.Parent:WaitForChild("ProgressStore"))
 
 local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
@@ -52,10 +53,27 @@ function Gates.reset(player, segment)
 	end
 end
 
+-- the rocket off Earth (and every one after it) needs a rebirth
+local function grounded(player, segment)
+	return segment >= #Biomes.Order - 1 and (player:GetAttribute("Rebirths") or 0) < RebirthConfig.SpaceRebirths
+end
+
+-- rebirth: kills, bosses and the open gate all start over
+function Gates.forget(player)
+	open[player] = nil
+	kills[player] = nil
+	bosses[player] = nil
+	player:SetAttribute("RocketReady", false)
+	player:SetAttribute("GateBoss", false)
+	player:SetAttribute("GateKills", 0)
+	player:SetAttribute("GateSegment", 0)
+	player:SetAttribute("GateLimit", SEGMENT - 1)
+end
+
 -- true when this player may board the rocket at the end of `segment`
 function Gates.canLaunch(player, segment)
 	local at = open[player]
-	if not at or not Biomes.isRocket(segment) then
+	if not at or not Biomes.isRocket(segment) or grounded(player, segment) then
 		return false
 	end
 	return segment < at or (segment == at and player:GetAttribute("RocketReady") == true)
@@ -74,7 +92,7 @@ function Gates.step(targets)
 	for _, entry in targets do
 		local player, root = entry.player, entry.root
 		local furthest = ProgressStore.furthest(player)
-		if not furthest or not player:GetAttribute("ProgressChecked") then
+		if not furthest or not player:GetAttribute("ProgressChecked") or player:GetAttribute("Rebirthing") then
 			continue
 		end
 		local segment = open[player] or segmentOf(furthest)
@@ -82,7 +100,7 @@ function Gates.step(targets)
 		local count = kills[player] and kills[player][segment] or 0
 		local beaten = bosses[player] and bosses[player][segment] or false
 		local met = beaten and count >= need.kills and tierOf(player) >= need.tier
-		player:SetAttribute("RocketReady", met and Biomes.isRocket(segment))
+		player:SetAttribute("RocketReady", met and Biomes.isRocket(segment) and not grounded(player, segment))
 		-- rocket segments only advance by flying
 		if met and not Biomes.isRocket(segment) then
 			segment += 1

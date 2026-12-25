@@ -217,6 +217,34 @@ function icons.Teleport(add)
 	add({ { 50, 14 }, { 74, 46 }, { 60, 46 }, { 60, 74 }, { 40, 74 }, { 40, 46 }, { 26, 46 } }, rgb(255, 248, 232))
 end
 
+function icons.Rebirth(add)
+	local function at(radius, angle)
+		return { 50 + math.cos(angle) * radius, 50 + math.sin(angle) * radius }
+	end
+	-- two arrows chasing each other round a star
+	for half, color in { rgb(255, 120, 190), rgb(112, 214, 255) } do
+		local start = (half - 1) * math.pi + math.rad(200)
+		local step = math.rad(23)
+		for k = 0, 4 do
+			local a, b = start + k * step, start + (k + 1) * step + 0.04
+			add({ at(42, a), at(42, b), at(27, b), at(27, a) }, if k % 2 == 0 then color else color:Lerp(WHITE, 0.18))
+		end
+		local tip = start + 5 * step
+		add({ at(51, tip), at(35, tip + 0.6), at(17, tip) }, color:Lerp(BLACK, 0.08))
+	end
+	gem(add, 50, 50, 17, 8, rgb(255, 206, 62))
+end
+
+function icons.Settings(add)
+	local steel = rgb(196, 208, 224)
+	for k = 0, 7 do
+		local angle = k / 8 * math.pi * 2
+		add(stroke(50, 50, 50 + math.cos(angle) * 45, 50 + math.sin(angle) * 45, 18), steel:Lerp(BLACK, if k > 0 and k < 4 then 0.14 else 0))
+	end
+	gem(add, 50, 50, 33, 8, steel, math.pi / 8)
+	gem(add, 50, 50, 14, 8, rgb(110, 100, 140))
+end
+
 function icons.Meadow(add)
 	add(stroke(50, 50, 50, 94, 7), rgb(74, 168, 64))
 	split(add, { 82, 66 }, { 52, 88 }, { 64, 82 }, { 74, 92 }, rgb(112, 206, 70))

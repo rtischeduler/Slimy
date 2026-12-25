@@ -64,6 +64,7 @@ local function load(session)
 				session.stored = value or 0
 				publish(session)
 			end
+			session.loaded = true
 			return
 		end
 		warn("Coin load failed: " .. tostring(value))
@@ -75,7 +76,7 @@ local function join(player)
 	if sessions[player] then
 		return
 	end
-	local session = { player = player, key = "p" .. player.UserId, stored = 0, pending = 0 }
+	local session = { player = player, key = "p" .. player.UserId, stored = 0, pending = 0, loaded = not store }
 	sessions[player] = session
 	publish(session)
 	if store then
@@ -114,6 +115,35 @@ function CoinService.spend(player, price)
 	publish(session)
 	task.spawn(save, session)
 	return true
+end
+
+-- empties the whole balance if it holds at least `least`; returns what was taken
+function CoinService.takeAll(player, least)
+	local session = sessions[player]
+	if not session or not session.loaded then
+		return nil
+	end
+	while session.saving do
+		task.wait()
+	end
+	local total = session.stored + session.pending
+	if total < least then
+		return nil
+	end
+	session.pending -= total
+	publish(session)
+	task.spawn(save, session)
+	return total
+end
+
+-- forgets coins still lying on the ground
+function CoinService.clearDrops(player)
+	for id, drop in drops do
+		if drop.player == player then
+			drops[id] = nil
+		end
+	end
+	remote:FireClient(player, "clear")
 end
 
 function CoinService.save(player)

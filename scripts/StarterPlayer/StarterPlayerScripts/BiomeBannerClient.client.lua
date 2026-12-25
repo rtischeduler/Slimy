@@ -164,6 +164,21 @@ end
 
 local seen = nil
 
+-- after a rebirth, every biome is new again
+local rebirths = player:GetAttribute("Rebirths")
+local reborn = false
+player:GetAttributeChangedSignal("Rebirths"):Connect(function()
+	local now = player:GetAttribute("Rebirths")
+	reborn = rebirths ~= nil and now > rebirths
+	rebirths = now
+end)
+player.CharacterAdded:Connect(function()
+	if reborn then
+		reborn = false
+		seen = -1
+	end
+end)
+
 while true do
 	local saved = player:GetAttribute("SavedDistance")
 	local character = player.Character

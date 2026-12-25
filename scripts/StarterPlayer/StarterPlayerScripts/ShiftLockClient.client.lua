@@ -40,12 +40,11 @@ local function text(parent, value, size, position, textSize, color)
 	make("UIStroke", label, { Color = PolyArt.Ink, Thickness = math.max(textSize / 12, 1.5) })
 end
 
-local background = PolyArt.image(PolyArt.panel(88, 88, rgb(225, 225, 225), 20, 5))
+local background = PolyArt.image(PolyArt.panel(85, 85, rgb(225, 225, 225), 20, 5))
 local button = make("ImageButton", counter, {
 	Name = "ShiftLock",
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 1, 10),
-	Size = UDim2.fromOffset(88, 88),
+	Position = UDim2.new(0, 0, 1, 10), -- flush with the coin panel's left edge
+	Size = UDim2.fromOffset(85, 85),
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
 })
@@ -66,7 +65,7 @@ if icon then
 		ImageContent = Content.fromObject(icon),
 	})
 end
-text(button, "Shift Lock", UDim2.fromOffset(96, 24), UDim2.new(0.5, 0, 1, -8), 18)
+text(button, "Shift Lock", UDim2.fromOffset(85, 24), UDim2.new(0.5, 0, 1, -8), 16)
 if UserInputService.KeyboardEnabled then
 	text(button, "Shift", UDim2.fromOffset(40, 20), UDim2.fromOffset(22, 14), 13, rgb(255, 238, 208))
 end

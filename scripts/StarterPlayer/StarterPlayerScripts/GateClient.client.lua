@@ -8,6 +8,7 @@ local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local Variants = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
 local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
 local Biomes = require(Map:WaitForChild("Biomes"))
+local RebirthConfig = require(ReplicatedStorage:WaitForChild("Rebirth"):WaitForChild("RebirthConfig"))
 local player = Players.LocalPlayer
 local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
 
@@ -101,7 +102,9 @@ while true do
 		killLine.TextColor3 = if kills >= need.kills then GREEN else RED
 		weaponLine.Text = if need.tier > 0 then `Equip a {WeaponConfig.Materials[need.tier].name} weapon or better` else ""
 		weaponLine.TextColor3 = if passed or tier >= need.tier then GREEN else RED
-		holding.Text = `Holding: {if weapon then weapon.name else "nothing"}`
+		local needsRebirth = shown == #Biomes.Order - 1 and (player:GetAttribute("Rebirths") or 0) < RebirthConfig.SpaceRebirths
+		holding.Text = if needsRebirth then "Rebirth once to fly to World 2" else `Holding: {if weapon then weapon.name else "nothing"}`
+		holding.TextColor3 = if needsRebirth then RED else Color3.new(1, 1, 1)
 		local ready = passed or player:GetAttribute("RocketReady")
 		title.Text = if not rocket then "GATE LOCKED" elseif ready then "ROCKET READY" else "ROCKET LOCKED"
 		title.TextColor3 = if rocket and ready then GREEN else Color3.new(1, 1, 1)

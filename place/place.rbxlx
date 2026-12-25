@@ -1692,7 +1692,8 @@ end
           <string name="ScriptGuid"></string>
           <BinaryString name="SerializedOverrides">
           </BinaryString>
-          <string name="Source"><![CDATA[local AssetService = game:GetService("AssetService")
+          <string name="Source"><![CDATA[local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
+local AssetService = game:GetService("AssetService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -1933,6 +1934,11 @@ update()
 for _, part in parts do
 	part.Parent = folder
 end
+local function show()
+	folder.Parent = if GameSettings.get("vfx") then workspace else nil
+end
+GameSettings.Changed:Connect(show)
+show()
 RunService.RenderStepped:Connect(update)
 ]]></string>
           <int64 name="SourceAssetId">-1</int64>
@@ -1956,7 +1962,8 @@ RunService.RenderStepped:Connect(update)
           <string name="ScriptGuid"></string>
           <BinaryString name="SerializedOverrides">
           </BinaryString>
-          <string name="Source"><![CDATA[local AssetService = game:GetService("AssetService")
+          <string name="Source"><![CDATA[local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
+local AssetService = game:GetService("AssetService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -2156,6 +2163,9 @@ local function emit(pool, data)
 end
 
 local function splash(position, color, radius, count, power)
+	if not GameSettings.get("vfx") then
+		return
+	end
 	for i = 1, count do
 		local angle = i / count * math.pi * 2 + random:NextNumber(-0.3, 0.3)
 		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
@@ -2175,6 +2185,9 @@ local function splash(position, color, radius, count, power)
 end
 
 local function puff(position, radius)
+	if not GameSettings.get("vfx") then
+		return
+	end
 	for _ = 1, 18 do
 		local direction = random:NextUnitVector()
 		emit(squarePool, {
@@ -2311,6 +2324,9 @@ floorParams.FilterType = Enum.RaycastFilterType.Include
 floorParams.FilterDescendantsInstances = { workspace:WaitForChild("Trail") }
 
 local function puddle(position, color)
+	if not GameSettings.get("vfx") then
+		return
+	end
 	local hit = workspace:Raycast(position + UP * 6, -UP * 20, floorParams)
 	if not hit then
 		return
@@ -2342,15 +2358,17 @@ local function weaponHit(slime)
 	if not visual or not visual.part.Parent then
 		return
 	end
-	local flash = Instance.new("Highlight")
-	flash.FillColor = WHITE
-	flash.FillTransparency = 0
-	flash.OutlineColor = BLACK
-	flash.OutlineTransparency = 0
-	flash.DepthMode = Enum.HighlightDepthMode.Occluded
-	flash.Parent = visual.part
-	TweenService:Create(flash, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { FillTransparency = 1 }):Play()
-	Debris:AddItem(flash, 0.2)
+	if GameSettings.get("flash") then
+		local flash = Instance.new("Highlight")
+		flash.FillColor = GameSettings.flashColor()
+		flash.FillTransparency = 0
+		flash.OutlineColor = BLACK
+		flash.OutlineTransparency = 0
+		flash.DepthMode = Enum.HighlightDepthMode.Occluded
+		flash.Parent = visual.part
+		TweenService:Create(flash, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { FillTransparency = 1 }):Play()
+		Debris:AddItem(flash, 0.2)
+	end
 
 	local position = visual.part.Position
 	local radius = 2.7 * visual.scale
@@ -2369,6 +2387,10 @@ local function critPopup(slime)
 		return
 	end
 	local position = visual.part.Position
+	if not GameSettings.get("indicators") then
+		splash(position, rgb(255, 224, 80), 2.7 * visual.scale * 0.6, 14, 1.4)
+		return
+	end
 	local anchor = Instance.new("Part")
 	anchor.Anchored = true
 	anchor.CanCollide = false
@@ -2455,7 +2477,7 @@ local function dizzy(slime)
 		return
 	end
 	local stars = {}
-	for index = 1, 5 do
+	for index = 1, if GameSettings.get("vfx") then 5 else 0 do
 		local star = shardTemplate:Clone()
 		star.Color = rgb(255, 228, 60)
 		star.Size = Vector3.one * 1.4
@@ -2478,6 +2500,7 @@ local function dizzy(slime)
 	label.TextColor3 = rgb(120, 240, 255)
 	label.TextStrokeTransparency = 0
 	label.Text = "DIZZY! 2x DAMAGE"
+	gui.Enabled = GameSettings.get("indicators")
 	label.Parent = gui
 	local connection
 	connection = RunService.RenderStepped:Connect(function()
@@ -2992,7 +3015,8 @@ end)
           <string name="ScriptGuid"></string>
           <BinaryString name="SerializedOverrides">
           </BinaryString>
-          <string name="Source"><![CDATA[local Lighting = game:GetService("Lighting")
+          <string name="Source"><![CDATA[local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -3056,7 +3080,7 @@ local function setSky(biome)
 			for _, face in { "Bk", "Dn", "Ft", "Lf", "Rt", "Up" } do
 				sky["Skybox" .. face] = ""
 			end
-			sky.StarCount = 5000
+			sky.StarCount = if GameSettings.get("vfx") then 5000 else 0
 		end
 		return
 	end
@@ -3109,6 +3133,12 @@ end
 local current = nil
 local spaceSince = nil
 
+GameSettings.Changed:Connect(function(key)
+	if key == "vfx" then
+		current = nil -- repaint the sky
+	end
+end)
+
 while true do
 	local point = position()
 	-- the rocket looks ahead to the planet before the character gets there
@@ -3127,7 +3157,7 @@ while true do
 			for _, face in { "Bk", "Dn", "Ft", "Lf", "Rt", "Up" } do
 				sky["Skybox" .. face] = ""
 			end
-			sky.StarCount = 5000
+			sky.StarCount = if GameSettings.get("vfx") then 5000 else 0
 		end
 		current = nil -- repaint whole on the way out
 	elseif point then
@@ -3419,6 +3449,21 @@ end
 
 local seen = nil
 
+-- after a rebirth, every biome is new again
+local rebirths = player:GetAttribute("Rebirths")
+local reborn = false
+player:GetAttributeChangedSignal("Rebirths"):Connect(function()
+	local now = player:GetAttribute("Rebirths")
+	reborn = rebirths ~= nil and now > rebirths
+	rebirths = now
+end)
+player.CharacterAdded:Connect(function()
+	if reborn then
+		reborn = false
+		seen = -1
+	end
+end)
+
 while true do
 	local saved = player:GetAttribute("SavedDistance")
 	local character = player.Character
@@ -3465,6 +3510,10 @@ local Sfx = require(game:GetService("ReplicatedStorage"):WaitForChild("Sfx"))
 local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion"))
 local BiomePalette = require(ReplicatedStorage.UI:WaitForChild("BiomePalette"))
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
+
+local RebirthConfig = require(ReplicatedStorage:WaitForChild("Rebirth"):WaitForChild("RebirthConfig"))
+
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 
 local rgb = Color3.fromRGB
 local WHITE = rgb(255, 255, 255)
@@ -3800,7 +3849,11 @@ function builders.Teleport(body)
 		for _, world in worlds do
 			local open = reached > world.segment
 			world.button.BackgroundColor3 = if open then world.color else grey
-			world.label.Text = if open then world.name else world.name .. " (locked)"
+			local needsRebirth = world.segment > 0 and (player:GetAttribute("Rebirths") or 0) < RebirthConfig.SpaceRebirths
+			world.label.Text = if needsRebirth then "World 2: 1 rebirth" elseif open then world.name else world.name .. " (locked)"
+			if needsRebirth then
+				world.button.BackgroundColor3 = grey
+			end
 		end
 		for index, cell in cells do
 			local unlocked = index <= reached
@@ -3812,6 +3865,7 @@ function builders.Teleport(body)
 	end
 
 	player:GetAttributeChangedSignal("Furthest"):Connect(refresh)
+	player:GetAttributeChangedSignal("Rebirths"):Connect(refresh)
 	refresh()
 
 	task.spawn(function()
@@ -3829,11 +3883,233 @@ function builders.Teleport(body)
 	end)
 end
 
+local close -- set once `show` exists
+
+local function commas(value)
+	local result = tostring(math.floor(value))
+	local changed
+	repeat
+		result, changed = string.gsub(result, "^(%d+)(%d%d%d)", "%1,%2")
+	until changed == 0
+	return result
+end
+
+function builders.Rebirth(body)
+	local icon = PolyArt.image(PolyArt.icon("Rebirth", 96))
+	art("ImageLabel", body, icon, rgb(255, 120, 190), {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(260, 52),
+		Size = UDim2.fromOffset(96, 96),
+	})
+	local total = text(body, "", UDim2.fromOffset(480, 30), UDim2.fromOffset(260, 118), 28)
+	local coin = PolyArt.image(PolyArt.icon("Coin", 48))
+	art("ImageLabel", body, coin, rgb(255, 206, 62), {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(178, 157),
+		Size = UDim2.fromOffset(34, 34),
+	})
+	local cost = text(body, "", UDim2.fromOffset(200, 30), UDim2.fromOffset(282, 157), 26, CREAM)
+	text(body, "Resets coins, weapons, worlds and biomes", UDim2.fromOffset(480, 24), UDim2.fromOffset(260, 195), 19)
+	text(body, "Keeps upgrades, abilities and pets", UDim2.fromOffset(480, 24), UDim2.fromOffset(260, 219), 19)
+	local note = text(body, "", UDim2.fromOffset(480, 22), UDim2.fromOffset(260, 244), 17, CREAM)
+
+	local green = rgb(100, 204, 96)
+	local image = panelImage(180, 48, green, 14, 31)
+	local button = art("ImageButton", body, image, green, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromOffset(260, 262),
+		Size = UDim2.fromOffset(180, 48),
+		AutoButtonColor = false,
+	})
+	local label = text(button, "Rebirth", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 24)
+
+	local busy = false
+	local problem = nil
+	local function refresh()
+		local count = player:GetAttribute("Rebirths")
+		local price = RebirthConfig.cost(count or 0)
+		local coins = player:GetAttribute("Coins") or 0
+		total.Text = if count then `Rebirths: {count}` else "Loading..."
+		cost.Text = `{commas(price)} coins`
+		note.Text = problem
+			or if (count or 0) < RebirthConfig.SpaceRebirths
+				then "Your first rebirth unlocks World 2"
+				else "World 2 is unlocked for you"
+		local ready = count ~= nil and coins >= price and not busy
+		label.Text = if busy then "Rebirthing..." elseif count and coins < price then "Need more coins" else "Rebirth"
+		label.TextSize = if label.Text == "Rebirth" then 24 else 18
+		if image then
+			button.ImageTransparency = if ready then 0 else 0.45
+		else
+			button.BackgroundTransparency = if ready then 0 else 0.45
+		end
+	end
+	for _, attribute in { "Rebirths", "Coins" } do
+		player:GetAttributeChangedSignal(attribute):Connect(function()
+			problem = nil
+			refresh()
+		end)
+	end
+	refresh()
+
+	button.Activated:Connect(function()
+		local count = player:GetAttribute("Rebirths")
+		if busy or not count or (player:GetAttribute("Coins") or 0) < RebirthConfig.cost(count) then
+			return
+		end
+		busy, problem = true, nil
+		refresh()
+		local remote = ReplicatedStorage:FindFirstChild("RebirthRequest")
+		local ran, done, reason = false, false, nil
+		if remote then
+			ran, done, reason = pcall(remote.InvokeServer, remote)
+		end
+		busy = false
+		if ran and done then
+			close("Rebirth") -- the death screen takes it from here
+		else
+			problem = if ran then reason else "Rebirth is unavailable right now"
+		end
+		refresh()
+	end)
+end
+
+function builders.Settings(body)
+	local ON, OFF = rgb(96, 196, 92), rgb(140, 130, 150)
+	local function name(value, row)
+		local label = text(body, value, UDim2.fromOffset(180, 30), UDim2.fromOffset(110, 18 + row * 44), 22)
+		label.TextXAlignment = Enum.TextXAlignment.Left
+	end
+	local function round(instance, radius)
+		make("UICorner", instance, { CornerRadius = UDim.new(0, radius) })
+		make("UIStroke", instance, { Color = INK, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+		return instance
+	end
+	local refreshers = {}
+	local dragging = nil
+
+	for row, info in { { "Master volume", "master" }, { "Music volume", "music" }, { "SFX volume", "sfx" } } do
+		local title, key = info[1], info[2]
+		name(title, row - 1)
+		local y = 18 + (row - 1) * 44
+		-- taller than the bar it shows, so a finger can grab it
+		local hit = make("TextButton", body, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromOffset(220, y),
+			Size = UDim2.fromOffset(220, 36),
+			BackgroundTransparency = 1,
+			Text = "",
+		})
+		hit:SetAttribute("Still", true)
+		hit:SetAttribute("Silent", true)
+		local track = round(make("Frame", hit, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromScale(0, 0.5),
+			Size = UDim2.new(1, 0, 0, 14),
+			BackgroundColor3 = rgb(84, 70, 110),
+			BorderSizePixel = 0,
+		}), 7)
+		local fill = make("Frame", track, { BackgroundColor3 = ON, BorderSizePixel = 0 })
+		make("UICorner", fill, { CornerRadius = UDim.new(0, 7) })
+		local knob = round(make("Frame", track, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(24, 24),
+			BackgroundColor3 = WHITE,
+			BorderSizePixel = 0,
+		}), 12)
+		local percent = text(body, "", UDim2.fromOffset(64, 28), UDim2.fromOffset(484, y), 20, CREAM)
+		local function drag(x)
+			local amount = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+			GameSettings.set(key, math.floor(amount * 20 + 0.5) / 20)
+		end
+		hit.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = drag
+				drag(input.Position.X)
+			end
+		end)
+		table.insert(refreshers, function()
+			local value = GameSettings.get(key)
+			fill.Size = UDim2.fromScale(value, 1)
+			knob.Position = UDim2.fromScale(value, 0.5)
+			percent.Text = `{math.floor(value * 100 + 0.5)}%`
+		end)
+	end
+
+	for row, info in { { "Visual effects", "vfx" }, { "Indicators", "indicators" }, { "Hit flash", "flash" } } do
+		local title, key = info[1], info[2]
+		name(title, row + 2)
+		local button = round(make("TextButton", body, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromOffset(220, 18 + (row + 2) * 44),
+			Size = UDim2.fromOffset(96, 34),
+			BorderSizePixel = 0,
+			Text = "",
+		}), 12)
+		local label = text(button, "", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 20)
+		button.Activated:Connect(function()
+			GameSettings.set(key, not GameSettings.get(key))
+		end)
+		table.insert(refreshers, function()
+			local on = GameSettings.get(key)
+			button.BackgroundColor3 = if on then ON else OFF
+			label.Text = if on then "On" else "Off"
+		end)
+	end
+
+	name("Flash color", 6)
+	for index, color in GameSettings.FlashColors do
+		local swatch = round(make("TextButton", body, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromOffset(220 + (index - 1) * 46, 18 + 6 * 44),
+			Size = UDim2.fromOffset(34, 34),
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			Text = "",
+		}), 10)
+		local mark = make("Frame", swatch, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(12, 12),
+			BackgroundColor3 = INK,
+			BorderSizePixel = 0,
+		})
+		make("UICorner", mark, { CornerRadius = UDim.new(1, 0) })
+		swatch.Activated:Connect(function()
+			GameSettings.set("flashColor", index)
+		end)
+		table.insert(refreshers, function()
+			mark.Visible = GameSettings.get("flashColor") == index
+		end)
+	end
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			dragging(input.Position.X)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = nil
+		end
+	end)
+
+	local function refresh()
+		for _, update in refreshers do
+			update()
+		end
+	end
+	GameSettings.Changed:Connect(refresh)
+	refresh()
+end
+
 local menus = {
 	{ name = "Inventory", key = Enum.KeyCode.B, hint = "B", color = rgb(236, 140, 62) },
 	{ name = "Trade", key = Enum.KeyCode.T, hint = "T", color = rgb(84, 170, 240) },
 	{ name = "Shop", key = Enum.KeyCode.G, hint = "G", color = rgb(96, 196, 92) },
 	{ name = "Teleport", key = Enum.KeyCode.Y, hint = "Y", color = rgb(150, 110, 230), right = true },
+	{ name = "Rebirth", key = Enum.KeyCode.R, hint = "R", color = rgb(255, 120, 190), right = true, wide = true },
+	{ name = "Settings", key = Enum.KeyCode.P, color = rgb(196, 208, 224), top = true },
 }
 local sideButtons = {}
 
@@ -3851,7 +4127,7 @@ local HOME = UDim2.fromScale(0.5, 0.52)
 local BELOW = UDim2.fromScale(0.5, 1.6)
 local LEFT = UDim2.fromScale(-0.6, 0.52)
 local RIGHT = UDim2.fromScale(1.6, 0.52)
-local ORDER = { Inventory = 1, Trade = 2, Shop = 3, Teleport = 4 }
+local ORDER = { Inventory = 1, Trade = 2, Shop = 3, Teleport = 4, Rebirth = 5, Settings = 6 }
 
 local function slide(window, goal, direction, hide)
 	local tween = TweenService:Create(window, TweenInfo.new(0.45, Enum.EasingStyle.Back, direction), { Position = goal })
@@ -3907,27 +4183,52 @@ local bar = make("Frame", gui, {
 local barScale = make("UIScale", bar, {})
 make("UIListLayout", bar, { Padding = UDim.new(0, 18), SortOrder = Enum.SortOrder.LayoutOrder })
 
+local halfImage = panelImage(85, 85, BASE, 20, 5)
+local wideImage = panelImage(180, 64, BASE, 16, 53)
+
+-- wrapped in a frame: scripts treat image buttons directly in this gui as open windows
+local corner = make("Frame", gui, { Name = "SettingsAnchor", BackgroundTransparency = 1, Size = UDim2.fromOffset(52, 52) })
+
 for order, menu in menus do
-	local button = art("ImageButton", bar, buttonImage, BASE, {
+	local width, height = 88, 88
+	if menu.wide then
+		width, height = 180, 64
+	elseif menu.right then
+		width, height = 85, 85
+	end
+	local picture = if menu.wide then wideImage elseif menu.right then halfImage else buttonImage
+	local button = art("ImageButton", if menu.top then corner else bar, picture, BASE, {
 		Name = menu.name,
 		LayoutOrder = order,
-		Size = UDim2.fromOffset(88, 88),
+		Size = UDim2.fromOffset(width, height),
 		AutoButtonColor = false,
 	})
 	local icon = PolyArt.image(PolyArt.icon(if menu.name == "Inventory" then "Bag" else menu.name, 64))
 	if icon then
 		art("ImageLabel", button, icon, WHITE, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.44),
-			Size = UDim2.fromOffset(60, 60),
+			Position = if menu.wide then UDim2.new(0, 34, 0.5, 0) else UDim2.fromScale(0.5, 0.44),
+			Size = if menu.wide then UDim2.fromOffset(50, 50) else UDim2.fromOffset(60, 60),
 		})
 	end
-	text(button, menu.name, UDim2.fromOffset(96, 24), UDim2.new(0.5, 0, 1, -8), 19)
+	if menu.top then
+		-- small, icon only, and it follows the size of its anchor
+		button.Size = UDim2.fromScale(1, 1)
+		local gear = button:FindFirstChildOfClass("ImageLabel")
+		if gear then
+			gear.Position = UDim2.fromScale(0.5, 0.5)
+			gear.Size = UDim2.fromScale(0.72, 0.72)
+		end
+	elseif menu.wide then
+		text(button, menu.name, UDim2.fromOffset(116, 30), UDim2.new(0, 114, 0.5, 0), 26)
+	else
+		text(button, menu.name, UDim2.fromOffset(if menu.right then 85 else 96, 24), UDim2.new(0.5, 0, 1, -8), if menu.right then 17 else 19)
+	end
 	if menu.right then
 		table.insert(sideButtons, button)
 	end
-	if UserInputService.KeyboardEnabled then
-		text(button, menu.hint, UDim2.fromOffset(20, 20), UDim2.fromOffset(16, 14), 14, CREAM)
+	if UserInputService.KeyboardEnabled and menu.hint then
+		text(button, menu.hint, UDim2.fromOffset(20, 20), UDim2.fromOffset(if menu.wide then 164 else 16, 14), 14, CREAM)
 	end
 
 	local hover = make("UIScale", button, { Name = "Hover" })
@@ -3974,16 +4275,16 @@ for order, menu in menus do
 	theme("header", header)
 	text(header, menu.name, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 36)
 
-	local close = art("ImageButton", window, closeImage, rgb(240, 74, 84), {
+	local exit = art("ImageButton", window, closeImage, rgb(240, 74, 84), {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(1, -16, 0, 16),
 		Size = UDim2.fromOffset(52, 52),
 		AutoButtonColor = false,
 		ZIndex = 3,
 	})
-	text(close, "X", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 28)
-	close:SetAttribute("Silent", true)
-	close.Activated:Connect(function()
+	text(exit, "X", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 28)
+	exit:SetAttribute("Silent", true)
+	exit.Activated:Connect(function()
 		show(menu.name)
 	end)
 
@@ -4003,9 +4304,14 @@ local counter = make("Frame", gui, {
 	Size = UDim2.fromOffset(180, 56),
 })
 local counterScale = make("UIScale", counter, {})
+-- Shift Lock (left) and Teleport (right) share the row under the coins; Rebirth spans the next one
 for _, button in sideButtons do
-	button.AnchorPoint = Vector2.new(1, 0)
-	button.Position = UDim2.new(1, 0, 1, 114)
+	if button.Name == "Rebirth" then
+		button.Position = UDim2.new(0, 0, 1, 105)
+	else
+		button.AnchorPoint = Vector2.new(1, 0)
+		button.Position = UDim2.new(1, 0, 1, 10)
+	end
 	button.Parent = counter
 end
 local panel = theme("button", art("ImageLabel", counter, panelImage(180, 56, BASE, 16, 53), BASE, {
@@ -4023,6 +4329,30 @@ art("ImageLabel", panel, coinImage, rgb(255, 206, 62), {
 	Size = UDim2.fromOffset(44, 44),
 })
 text(panel, "0", UDim2.fromOffset(116, 30), UDim2.new(0, 114, 0.5, 0), 26).Name = "Amount"
+
+-- rebirth count, sitting just above the coins and the same width
+local tally = theme("button", art("ImageLabel", counter, panelImage(180, 44, BASE, 14, 59), BASE, {
+	Name = "RebirthCounter",
+	Position = UDim2.fromOffset(0, -52),
+	Size = UDim2.fromOffset(180, 44),
+}))
+art("ImageLabel", tally, PolyArt.image(PolyArt.icon("Rebirth", 36)), rgb(255, 120, 190), {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0, 30, 0.5, 0),
+	Size = UDim2.fromOffset(36, 36),
+})
+local tallyText = text(tally, "0", UDim2.fromOffset(116, 28), UDim2.new(0, 114, 0.5, 0), 24)
+local function count()
+	tallyText.Text = tostring(player:GetAttribute("Rebirths") or 0)
+end
+player:GetAttributeChangedSignal("Rebirths"):Connect(count)
+count()
+
+close = function(name)
+	if opened == name then
+		show(name)
+	end
+end
 
 choose = function(segment)
 	if opened ~= "Teleport" then
@@ -4098,6 +4428,20 @@ local function recolor(biome, instant)
 		end
 	end
 end
+
+task.spawn(function()
+	local holder = player.PlayerGui:WaitForChild("BiomeProgress"):WaitForChild("Holder")
+	local function follow()
+		local size = math.clamp(holder.AbsoluteSize.Y, 34, 56)
+		local spot = holder.AbsolutePosition - gui.AbsolutePosition
+		corner.Size = UDim2.fromOffset(size, size)
+		corner.Position = UDim2.fromOffset(spot.X + holder.AbsoluteSize.X + 8, spot.Y + (holder.AbsoluteSize.Y - size) / 2)
+	end
+	holder:GetPropertyChangedSignal("AbsolutePosition"):Connect(follow)
+	holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(follow)
+	gui:GetPropertyChangedSignal("AbsolutePosition"):Connect(follow)
+	follow()
+end)
 
 while not ReplicatedStorage:GetAttribute("MapSeed") do
 	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
@@ -4347,6 +4691,14 @@ remote.OnClientEvent:Connect(function(kind, id, position)
 		flying += 1
 		render()
 		Sfx.play("CoinPickup")
+	elseif kind == "clear" then
+		for key, coin in coins do
+			if coin.taken then
+				flying -= 1
+			end
+			remove(key)
+		end
+		render()
 	end
 end)
 
@@ -5223,12 +5575,11 @@ local function text(parent, value, size, position, textSize, color)
 	make("UIStroke", label, { Color = PolyArt.Ink, Thickness = math.max(textSize / 12, 1.5) })
 end
 
-local background = PolyArt.image(PolyArt.panel(88, 88, rgb(225, 225, 225), 20, 5))
+local background = PolyArt.image(PolyArt.panel(85, 85, rgb(225, 225, 225), 20, 5))
 local button = make("ImageButton", counter, {
 	Name = "ShiftLock",
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 1, 10),
-	Size = UDim2.fromOffset(88, 88),
+	Position = UDim2.new(0, 0, 1, 10), -- flush with the coin panel's left edge
+	Size = UDim2.fromOffset(85, 85),
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
 })
@@ -5249,7 +5600,7 @@ if icon then
 		ImageContent = Content.fromObject(icon),
 	})
 end
-text(button, "Shift Lock", UDim2.fromOffset(96, 24), UDim2.new(0.5, 0, 1, -8), 18)
+text(button, "Shift Lock", UDim2.fromOffset(85, 24), UDim2.new(0.5, 0, 1, -8), 16)
 if UserInputService.KeyboardEnabled then
 	text(button, "Shift", UDim2.fromOffset(40, 20), UDim2.fromOffset(22, 14), 13, rgb(255, 238, 208))
 end
@@ -5521,7 +5872,8 @@ end
           <string name="ScriptGuid"></string>
           <BinaryString name="SerializedOverrides">
           </BinaryString>
-          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+          <string name="Source"><![CDATA[local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -5936,7 +6288,7 @@ local function effectPart(className, color, material, transparency)
 end
 
 local function spark(position, velocity, size, life, color, gravity)
-	if #particles >= 140 then
+	if #particles >= 140 or not GameSettings.get("vfx") then
 		return
 	end
 	local parts = table.remove(pool)
@@ -6246,7 +6598,8 @@ task.spawn(setupInventory)
           <string name="ScriptGuid"></string>
           <BinaryString name="SerializedOverrides">
           </BinaryString>
-          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+          <string name="Source"><![CDATA[local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -6312,7 +6665,7 @@ end
 
 local shake = 0
 local function rumble(amount)
-	shake = math.min(shake + amount, 0.45)
+	shake = if GameSettings.get("vfx") then math.min(shake + amount, 0.45) else 0
 end
 
 RunService:BindToRenderStep("BiomeShake", Enum.RenderPriority.Camera.Value + 2, function(dt)
@@ -6329,7 +6682,7 @@ end)
 local sparks = {}
 
 local function spark(position, velocity, radius, life, color, gravity, material)
-	if #sparks >= 170 then
+	if #sparks >= 170 or not GameSettings.get("vfx") then
 		return
 	end
 	local list = {}
@@ -6680,6 +7033,10 @@ local function volcanoes(segment)
 end
 
 local function ambience(biome, segment)
+	if not GameSettings.get("vfx") then
+		-- the volcanoes throw real lava, so they stay
+		return if biome == "Volcano" then { volcanoes(segment) } else {}
+	end
 	if biome == "Meadow" then
 		return { fliers(12, { colors = { rgb(255, 150, 190), rgb(255, 214, 60), rgb(120, 190, 255), rgb(255, 255, 255) }, body = rgb(60, 44, 70), size = 1, span = 0.8, sweep = 0.3, near = 4, far = 16, low = 2, high = 6, speed = 6, bob = 0.8, flap = 17, angle = 1 }) }
 	elseif biome == "Beach" then
@@ -6964,6 +7321,12 @@ end)
 
 local bubbling = nil
 
+GameSettings.Changed:Connect(function(key)
+	if key == "vfx" then
+		current = nil -- rebuild this biome's scenery
+	end
+end)
+
 RunService.RenderStepped:Connect(function(dt)
 	local camera = workspace.CurrentCamera
 	local character = player.Character
@@ -7094,6 +7457,7 @@ local holder = make("Frame", gui, {
 	Position = UDim2.new(0.5, 0, 0, 4),
 	Size = UDim2.fromOffset(WIDTH, HEIGHT),
 })
+holder.Name = "Holder" -- the settings button sits beside it
 local holderScale = make("UIScale", holder, {})
 
 local panelImage = PolyArt.image(PolyArt.panel(WIDTH, HEIGHT, rgb(225, 225, 225), 18, 61))
@@ -7603,6 +7967,7 @@ end
           <BinaryString name="SerializedOverrides">
           </BinaryString>
           <string name="Source"><![CDATA[-- Draws spat slime, the splat where it lands, and the mess on screen when it hits you.
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7643,7 +8008,7 @@ local function fade(object, duration, goal)
 end
 
 local function burst(position, color, lasts)
-	for _ = 1, 10 do
+	for _ = 1, if GameSettings.get("vfx") then 10 else 0 do
 		local drop = ball(color, rng:NextNumber(0.35, 0.9), position)
 		local out = Vector3.new(rng:NextNumber(-4, 4), rng:NextNumber(-1.5, 3), rng:NextNumber(-4, 4))
 		fade(drop, 0.45, { Position = position + out, Size = Vector3.zero })
@@ -7678,6 +8043,9 @@ local function circle(parent, color, position, size)
 end
 
 local function splatScreen(color)
+	if not GameSettings.get("vfx") then
+		return
+	end
 	for _ = 1, 3 do
 		-- off to the sides, so you can still see where you are going
 		local x = if rng:NextNumber() < 0.5 then rng:NextNumber(0.05, 0.32) else rng:NextNumber(0.68, 0.95)
@@ -7760,6 +8128,7 @@ local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local Variants = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
 local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
 local Biomes = require(Map:WaitForChild("Biomes"))
+local RebirthConfig = require(ReplicatedStorage:WaitForChild("Rebirth"):WaitForChild("RebirthConfig"))
 local player = Players.LocalPlayer
 local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
 
@@ -7853,7 +8222,9 @@ while true do
 		killLine.TextColor3 = if kills >= need.kills then GREEN else RED
 		weaponLine.Text = if need.tier > 0 then `Equip a {WeaponConfig.Materials[need.tier].name} weapon or better` else ""
 		weaponLine.TextColor3 = if passed or tier >= need.tier then GREEN else RED
-		holding.Text = `Holding: {if weapon then weapon.name else "nothing"}`
+		local needsRebirth = shown == #Biomes.Order - 1 and (player:GetAttribute("Rebirths") or 0) < RebirthConfig.SpaceRebirths
+		holding.Text = if needsRebirth then "Rebirth once to fly to World 2" else `Holding: {if weapon then weapon.name else "nothing"}`
+		holding.TextColor3 = if needsRebirth then RED else Color3.new(1, 1, 1)
 		local ready = passed or player:GetAttribute("RocketReady")
 		title.Text = if not rocket then "GATE LOCKED" elseif ready then "ROCKET READY" else "ROCKET LOCKED"
 		title.TextColor3 = if rocket and ready then GREEN else Color3.new(1, 1, 1)
@@ -8206,6 +8577,7 @@ end
           <BinaryString name="SerializedOverrides">
           </BinaryString>
           <string name="Source"><![CDATA[-- The kill combo and its time window, floating where the last slime died.
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -8251,6 +8623,9 @@ end
 
 ReplicatedStorage:WaitForChild("ComboPop").OnClientEvent:Connect(function(position, count)
 	clear()
+	if not GameSettings.get("indicators") then
+		return
+	end
 	local anchor = make("Part", workspace, {
 		Anchored = true,
 		CanCollide = false,
@@ -8295,7 +8670,7 @@ RunService.RenderStepped:Connect(function()
 		return
 	end
 	local menus = playerGui:FindFirstChild("Menus")
-	current.board.Enabled = not (menus and menus:GetAttribute("Open"))
+	current.board.Enabled = GameSettings.get("indicators") and not (menus and menus:GetAttribute("Open"))
 	current.fill.Size = UDim2.fromScale(math.clamp(left / (player:GetAttribute("ComboWindow") or 5), 0, 1), 1)
 end)
 ]]></string>
@@ -8320,7 +8695,8 @@ end)
           <string name="ScriptGuid"></string>
           <BinaryString name="SerializedOverrides">
           </BinaryString>
-          <string name="Source"><![CDATA[local Debris = game:GetService("Debris")
+          <string name="Source"><![CDATA[local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
+local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -8392,6 +8768,9 @@ local function model()
 end
 
 local function popup(position, value)
+	if not GameSettings.get("indicators") then
+		return
+	end
 	local anchor = plain(Vector3.one * 0.2, RED)
 	anchor.Transparency = 1
 	anchor.Position = position
@@ -8421,6 +8800,11 @@ end
 local function burst(character, value)
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	if not root then
+		return
+	end
+	if not GameSettings.get("vfx") then
+		popup(root.Position + UP * 3, value)
+		Sfx.play("CoinBalance")
 		return
 	end
 	local glow = Instance.new("Highlight")
@@ -8686,6 +9070,7 @@ end)
           <BinaryString name="SerializedOverrides">
           </BinaryString>
           <string name="Source"><![CDATA[-- The rocket at the end of each rocket segment, and the flight to the next planet.
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -8901,7 +9286,7 @@ local HOT, WARM, COOL = rgb(255, 240, 130), rgb(255, 140, 40), rgb(230, 60, 50)
 
 -- with `anchor`, position and velocity are measured from the rocket, so the flame rides with it
 local function hexagon(position, velocity, size, life, color, anchor)
-	if #flames > 160 then
+	if #flames > 160 or not GameSettings.get("vfx") then
 		return
 	end
 	local bars = {}
@@ -9343,6 +9728,7 @@ end
           <BinaryString name="SerializedOverrides">
           </BinaryString>
           <string name="Source"><![CDATA[-- The sky of the planets: drifting rocks, shooting stars, and meteors that hit the ground.
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -9413,7 +9799,7 @@ local function inSpace()
 end
 
 local function spark(position, velocity, size, life, color)
-	if #sparks > 120 then
+	if #sparks > 120 or not GameSettings.get("vfx") then
 		return
 	end
 	local p = part(Vector3.one * size, color, Enum.Material.Neon)
@@ -9454,7 +9840,7 @@ end)
 
 RunService.RenderStepped:Connect(function(dt)
 	local camera = workspace.CurrentCamera
-	local space = inSpace()
+	local space = inSpace() and GameSettings.get("vfx") -- sky rocks and shooting stars
 	local eye = camera.CFrame.Position
 	local now = os.clock()
 
@@ -9535,7 +9921,7 @@ end)
 
 -- runs after the camera is placed; only shifts position, so aim never drifts
 RunService:BindToRenderStep("MeteorShake", Enum.RenderPriority.Camera.Value + 2, function(dt)
-	if shake < 0.01 then
+	if shake < 0.01 or not GameSettings.get("vfx") then
 		shake = 0
 		return
 	end
@@ -9552,8 +9938,376 @@ end)
           <UniqueId name="UniqueId">59ed206505775bd4cb1c4dbd00000000</UniqueId>
         </Properties>
       </Item>
+      <Item class="LocalScript" referent="60">
+        <Properties>
+          <string name="Name">LeaderboardClient</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local UI = ReplicatedStorage:WaitForChild("UI")
+local PolyArt = require(UI:WaitForChild("PolyArt"))
+local Motion = require(UI:WaitForChild("Motion"))
+local BiomePalette = require(UI:WaitForChild("BiomePalette"))
+local Sfx = require(ReplicatedStorage:WaitForChild("Sfx"))
+
+local rgb = Color3.fromRGB
+local WHITE, INK, CREAM = rgb(255, 255, 255), PolyArt.Ink, rgb(255, 238, 208)
+local BASE, ROW, MINE = rgb(225, 225, 225), rgb(84, 70, 110), rgb(70, 150, 100)
+local MEDALS = { rgb(255, 210, 70), rgb(215, 228, 245), rgb(240, 160, 100) }
+local BOARDS = { "Distance", "Rebirths", "Coins" }
+local HOME, BELOW = UDim2.fromScale(0.5, 0.52), UDim2.fromScale(0.5, 1.6)
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "Leaderboard"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 1
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+Motion.watch(gui)
+
+local function make(className, parent, properties)
+	local instance = Instance.new(className)
+	for key, value in properties do
+		instance[key] = value
+	end
+	instance.Parent = parent
+	return instance
+end
+
+local function art(className, parent, image, fallback, properties)
+	local instance = make(className, parent, properties)
+	instance.BorderSizePixel = 0
+	if image then
+		instance.BackgroundTransparency = 1
+		instance.ImageContent = Content.fromObject(image)
+	else
+		instance.BackgroundColor3 = fallback
+		make("UICorner", instance, { CornerRadius = UDim.new(0, 10) })
+	end
+	return instance
+end
+
+local function panelImage(width, height, color, cut, seed)
+	return PolyArt.image(PolyArt.panel(width, height, color, cut, seed))
+end
+
+local function text(parent, value, size, position, textSize, color)
+	local label = make("TextLabel", parent, {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = position,
+		Size = size,
+		FontFace = Font.new(PolyArt.Font),
+		Text = value,
+		TextSize = textSize,
+		TextColor3 = color or WHITE,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	make("UIStroke", label, { Color = INK, Thickness = math.max(textSize / 12, 1.5) })
+	return label
+end
+
+-- trophy, drawn and outlined the same way as the other menu icons
+local function trophy(size)
+	local gold, shade, light = rgb(255, 206, 62), rgb(232, 160, 32), rgb(255, 236, 140)
+	local shapes = {
+		{ { { 24, 18 }, { 8, 20 }, { 12, 44 }, { 32, 56 }, { 34, 47 }, { 20, 38 }, { 18, 28 }, { 26, 27 } }, shade },
+		{ { { 76, 18 }, { 92, 20 }, { 88, 44 }, { 68, 56 }, { 66, 47 }, { 80, 38 }, { 82, 28 }, { 74, 27 } }, shade },
+		{ { { 22, 10 }, { 50, 10 }, { 50, 66 }, { 34, 56 }, { 25, 36 } }, gold },
+		{ { { 50, 10 }, { 78, 10 }, { 75, 36 }, { 66, 56 }, { 50, 66 } }, shade },
+		{ { { 43, 62 }, { 57, 62 }, { 55, 78 }, { 45, 78 } }, shade },
+		{ { { 32, 76 }, { 68, 76 }, { 74, 92 }, { 26, 92 } }, rgb(150, 98, 58) },
+		{ { { 50, 20 }, { 55, 30 }, { 65, 31 }, { 57, 38 }, { 60, 49 }, { 50, 43 }, { 40, 49 }, { 43, 38 }, { 35, 31 }, { 45, 30 } }, light },
+	}
+	local canvas = PolyArt.canvas(size, size)
+	local scale, edge, margin = size * 0.92 / 100, math.max(size / 36, 1.5), size * 0.04
+	local function placed(points, dx, dy)
+		local moved = {}
+		for index, point in points do
+			moved[index] = { point[1] * scale + margin + dx, point[2] * scale + margin + dy }
+		end
+		return moved
+	end
+	for _, shape in shapes do
+		for k = 0, 7 do
+			local angle = k / 8 * math.pi * 2
+			PolyArt.fill(canvas, placed(shape[1], math.cos(angle) * edge, math.sin(angle) * edge), INK)
+		end
+	end
+	for _, shape in shapes do
+		PolyArt.fill(canvas, placed(shape[1], 0, 0), shape[2])
+	end
+	return PolyArt.image(canvas)
+end
+
+local open = art("ImageButton", gui, panelImage(85, 85, BASE, 20, 5), BASE, {
+	Size = UDim2.fromOffset(52, 52),
+	Visible = false,
+})
+open:SetAttribute("Silent", true)
+local icon = trophy(64)
+if icon then
+	art("ImageLabel", open, icon, WHITE, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.72, 0.72),
+	})
+end
+
+local window = art("ImageButton", gui, panelImage(560, 400, BASE, 30, 11), BASE, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = BELOW,
+	Size = UDim2.fromOffset(560, 400),
+	AutoButtonColor = false,
+	Selectable = false,
+	Visible = false,
+})
+window:SetAttribute("Still", true)
+local scale = make("UIScale", window, {})
+
+local header = art("ImageLabel", window, panelImage(280, 64, BASE, 18, 49), BASE, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0, 8),
+	Size = UDim2.fromOffset(280, 64),
+})
+text(header, "Top 100", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 36)
+
+-- Modal frees the mouse while shift lock is on
+local exit = art("ImageButton", window, panelImage(52, 52, rgb(240, 74, 84), 14, 9), rgb(240, 74, 84), {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(1, -16, 0, 16),
+	Size = UDim2.fromOffset(52, 52),
+	ZIndex = 3,
+	Modal = true,
+})
+exit:SetAttribute("Silent", true)
+text(exit, "X", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 28)
+
+local body = make("Frame", window, {
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(20, 60),
+	Size = UDim2.fromOffset(520, 320),
+})
+
+local list = make("ScrollingFrame", body, {
+	Position = UDim2.fromOffset(20, 40),
+	Size = UDim2.fromOffset(480, 232),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 6,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+})
+make("UIListLayout", list, { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder })
+make("UIPadding", list, {
+	PaddingTop = UDim.new(0, 2),
+	PaddingLeft = UDim.new(0, 2),
+	PaddingRight = UDim.new(0, 10),
+})
+local status = text(body, "", UDim2.fromOffset(480, 28), UDim2.fromOffset(260, 150), 20, CREAM)
+
+local function row(parent, color, width, height)
+	local frame = make("Frame", parent, {
+		Size = UDim2.fromOffset(width, height),
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+	})
+	make("UICorner", frame, { CornerRadius = UDim.new(0, 10) })
+	make("UIStroke", frame, { Color = INK, Thickness = 2 })
+	local rank = text(frame, "", UDim2.fromOffset(76, height), UDim2.new(0, 46, 0.5, 0), 20)
+	local name = text(frame, "", UDim2.new(1, -230, 1, 0), UDim2.new(0.5, -19, 0.5, 0), 20)
+	name.TextXAlignment = Enum.TextXAlignment.Left
+	local amount = text(frame, "", UDim2.fromOffset(130, height), UDim2.new(1, -75, 0.5, 0), 20, CREAM)
+	amount.TextXAlignment = Enum.TextXAlignment.Right
+	return frame, rank, name, amount
+end
+
+local mine, myRank, myName, myAmount = row(body, MINE, 468, 38)
+mine.Position = UDim2.fromOffset(22, 278)
+myName.Text = "You"
+
+local function commas(number)
+	local result = tostring(number):reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	return (result:gsub("^,", ""))
+end
+
+local current, request = "Distance", 0
+local tabs = {}
+
+local function refresh()
+	request += 1
+	local mineRequest, board = request, current
+	for name, tab in tabs do
+		tab.BackgroundColor3 = if name == board then rgb(240, 160, 40) else ROW
+	end
+	for _, child in list:GetChildren() do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+	status.Text = "Loading..."
+	myRank.Text, myAmount.Text = "...", ""
+	local remote = ReplicatedStorage:WaitForChild("LeaderboardRequest", 10)
+	local ok, result = pcall(function()
+		return remote:InvokeServer(board)
+	end)
+	if mineRequest ~= request then
+		return
+	end
+	if not ok or not result then
+		status.Text = "Leaderboard unavailable, try again"
+		return
+	end
+	status.Text = if #result.rows == 0 then "No players yet" else ""
+	list.CanvasPosition = Vector2.zero
+	for index, entry in result.rows do
+		local frame, rank, name, amount = row(list, if entry.id == player.UserId then MINE else ROW, 468, 34)
+		frame.LayoutOrder = index
+		rank.Text, name.Text, amount.Text = "#" .. index, entry.name, commas(entry.value)
+		rank.TextColor3 = MEDALS[index] or WHITE
+	end
+	myRank.Text = if result.rank then "#" .. result.rank elseif result.value > 0 then "1000+" else "-"
+	myAmount.Text = commas(result.value)
+end
+
+for index, board in BOARDS do
+	local tab = make("TextButton", body, {
+		Position = UDim2.fromOffset(index * 130 - 61, 0),
+		Size = UDim2.fromOffset(122, 32),
+		BackgroundColor3 = ROW,
+		BorderSizePixel = 0,
+		Text = "",
+	})
+	make("UICorner", tab, { CornerRadius = UDim.new(0, 10) })
+	text(tab, board, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 22)
+	tabs[board] = tab
+	tab.Activated:Connect(function()
+		if current ~= board then
+			current = board
+			refresh()
+		end
+	end)
+end
+
+local function fit()
+	local camera = workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	return math.clamp(math.min(viewport.X / 720, viewport.Y / 620), 0.45, 1.25)
+end
+
+local menus = nil
+local shown = false
+
+local function show(visible, quiet)
+	if shown == visible then
+		return
+	end
+	shown = visible
+	if not quiet then
+		Sfx.play(if visible then "Click" else "Close")
+	end
+	local tween = TweenService:Create(
+		window,
+		TweenInfo.new(0.45, Enum.EasingStyle.Back, if visible then Enum.EasingDirection.Out else Enum.EasingDirection.In),
+		{ Position = if visible then HOME else BELOW }
+	)
+	if visible then
+		if menus then
+			menus:SetAttribute("Close", os.clock()) -- only one window at a time
+		end
+		scale.Scale = fit()
+		window.Visible = true
+		task.spawn(refresh)
+	else
+		tween.Completed:Once(function(state)
+			if state == Enum.PlaybackState.Completed then
+				window.Visible = false
+			end
+		end)
+	end
+	tween:Play()
+end
+
+open.Activated:Connect(function()
+	show(not shown)
+end)
+exit.Activated:Connect(function()
+	show(false)
+end)
+
+task.spawn(function()
+	menus = playerGui:WaitForChild("Menus")
+	menus:GetAttributeChangedSignal("Open"):Connect(function()
+		if menus:GetAttribute("Open") then
+			show(false, true)
+		end
+	end)
+end)
+
+-- sits left of the progress bar, mirroring the settings button on the right
+task.spawn(function()
+	local holder = playerGui:WaitForChild("BiomeProgress"):WaitForChild("Holder")
+	local function follow()
+		local size = math.clamp(holder.AbsoluteSize.Y, 34, 56)
+		local spot = holder.AbsolutePosition - gui.AbsolutePosition
+		open.Size = UDim2.fromOffset(size, size)
+		open.Position = UDim2.fromOffset(math.max(spot.X - size - 8, 4), spot.Y + (holder.AbsoluteSize.Y - size) / 2)
+		open.Visible = true
+	end
+	holder:GetPropertyChangedSignal("AbsolutePosition"):Connect(follow)
+	holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(follow)
+	gui:GetPropertyChangedSignal("AbsolutePosition"):Connect(follow)
+	follow()
+end)
+
+-- same biome tint as the other buttons and windows
+local function recolor()
+	local style = BiomePalette[player:GetAttribute("Biome") or ""]
+	if not style then
+		return
+	end
+	local main, accent = style[2], style[3]
+	for instance, color in { [open] = accent:Lerp(main, 0.3), [window] = accent:Lerp(main, 0.25), [header] = main } do
+		local goal = if instance.BackgroundTransparency < 1
+			then { BackgroundColor3 = color }
+			else {
+				ImageColor3 = Color3.new(
+					math.min(color.R * 255 / 225, 1),
+					math.min(color.G * 255 / 225, 1),
+					math.min(color.B * 255 / 225, 1)
+				),
+			}
+		TweenService:Create(instance, TweenInfo.new(0.4, Enum.EasingStyle.Sine), goal):Play()
+	end
+end
+player:GetAttributeChangedSignal("Biome"):Connect(recolor)
+recolor()
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">0c581015e4202a80cb1c650c00000001</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="StarterCharacterScripts" referent="60">
+    <Item class="StarterCharacterScripts" referent="61">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9568,7 +10322,7 @@ end)
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPack" referent="61">
+  <Item class="StarterPack" referent="62">
     <Properties>
       <string name="Name">StarterPack</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9582,7 +10336,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000036d</UniqueId>
     </Properties>
   </Item>
-  <Item class="StarterGui" referent="62">
+  <Item class="StarterGui" referent="63">
     <Properties>
       <string name="Name">StarterGui</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9605,7 +10359,7 @@ end)
       <token name="VirtualCursorMode">0</token>
     </Properties>
   </Item>
-  <Item class="LocalizationService" referent="63">
+  <Item class="LocalizationService" referent="64">
     <Properties>
       <string name="Name">LocalizationService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9619,7 +10373,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000370</UniqueId>
     </Properties>
   </Item>
-  <Item class="TeleportService" referent="64">
+  <Item class="TeleportService" referent="65">
     <Properties>
       <string name="Name">Teleport Service</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9633,7 +10387,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000374</UniqueId>
     </Properties>
   </Item>
-  <Item class="CollectionService" referent="65">
+  <Item class="CollectionService" referent="66">
     <Properties>
       <string name="Name">CollectionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9647,7 +10401,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000346</UniqueId>
     </Properties>
   </Item>
-  <Item class="PhysicsService" referent="66">
+  <Item class="PhysicsService" referent="67">
     <Properties>
       <string name="Name">PhysicsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9661,7 +10415,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000376</UniqueId>
     </Properties>
   </Item>
-  <Item class="InsertService" referent="67">
+  <Item class="InsertService" referent="68">
     <Properties>
       <string name="Name">InsertService</string>
       <bool name="AllowInsertFreeModels">false</bool>
@@ -9675,7 +10429,7 @@ end)
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000379</UniqueId>
     </Properties>
-    <Item class="StringValue" referent="68">
+    <Item class="StringValue" referent="69">
       <Properties>
         <string name="Name">InsertionHash</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9691,7 +10445,7 @@ end)
       </Properties>
     </Item>
   </Item>
-  <Item class="GamePassService" referent="69">
+  <Item class="GamePassService" referent="70">
     <Properties>
       <string name="Name">GamePassService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9705,7 +10459,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037a</UniqueId>
     </Properties>
   </Item>
-  <Item class="Debris" referent="70">
+  <Item class="Debris" referent="71">
     <Properties>
       <string name="Name">Debris</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9720,7 +10474,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037b</UniqueId>
     </Properties>
   </Item>
-  <Item class="CookiesService" referent="71">
+  <Item class="CookiesService" referent="72">
     <Properties>
       <string name="Name">CookiesService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9734,7 +10488,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037c</UniqueId>
     </Properties>
   </Item>
-  <Item class="Selection" referent="72">
+  <Item class="Selection" referent="73">
     <Properties>
       <string name="Name">Selection</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9748,7 +10502,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000037d</UniqueId>
     </Properties>
   </Item>
-  <Item class="VRService" referent="73">
+  <Item class="VRService" referent="74">
     <Properties>
       <string name="Name">VRService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9767,7 +10521,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000381</UniqueId>
     </Properties>
   </Item>
-  <Item class="ContextActionService" referent="74">
+  <Item class="ContextActionService" referent="75">
     <Properties>
       <string name="Name">ContextActionService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9781,7 +10535,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000382</UniqueId>
     </Properties>
   </Item>
-  <Item class="ScriptService" referent="75">
+  <Item class="ScriptService" referent="76">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9795,7 +10549,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000383</UniqueId>
     </Properties>
   </Item>
-  <Item class="AssetService" referent="76">
+  <Item class="AssetService" referent="77">
     <Properties>
       <string name="Name">AssetService</string>
       <bool name="AllowInsertFreeAssets">true</bool>
@@ -9810,7 +10564,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000384</UniqueId>
     </Properties>
   </Item>
-  <Item class="TouchInputService" referent="77">
+  <Item class="TouchInputService" referent="78">
     <Properties>
       <string name="Name">TouchInputService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9824,7 +10578,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000386</UniqueId>
     </Properties>
   </Item>
-  <Item class="AvatarSettings" referent="78">
+  <Item class="AvatarSettings" referent="79">
     <Properties>
       <string name="Name">AvatarSettings</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9838,7 +10592,7 @@ end)
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000038c</UniqueId>
     </Properties>
-    <Item class="AvatarRules" referent="79">
+    <Item class="AvatarRules" referent="80">
       <Properties>
         <string name="Name">DefaultAvatarRules</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9852,7 +10606,7 @@ end)
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee3</UniqueId>
       </Properties>
-      <Item class="AvatarBodyRules" referent="80">
+      <Item class="AvatarBodyRules" referent="81">
         <Properties>
           <string name="Name">AvatarBodyRules</string>
           <token name="AppearanceMode">0</token>
@@ -9911,7 +10665,7 @@ end)
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee4</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarCollisionRules" referent="81">
+      <Item class="AvatarCollisionRules" referent="82">
         <Properties>
           <string name="Name">AvatarCollisionRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9939,7 +10693,7 @@ end)
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee5</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAbilityRules" referent="82">
+      <Item class="AvatarAbilityRules" referent="83">
         <Properties>
           <string name="Name">AvatarAbilityRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -9967,7 +10721,7 @@ end)
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ee6</UniqueId>
         </Properties>
       </Item>
-      <Item class="AvatarAnimationRules" referent="83">
+      <Item class="AvatarAnimationRules" referent="84">
         <Properties>
           <string name="Name">AvatarAnimationRules</string>
           <token name="AnimationClipsMode">0</token>
@@ -10020,7 +10774,7 @@ end)
           <int64 name="WaveEmoteOverride">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarAccessoryRules" referent="84">
+      <Item class="AvatarAccessoryRules" referent="85">
         <Properties>
           <string name="Name">AvatarAccessoryRules</string>
           <token name="AccessoryMode">0</token>
@@ -10070,7 +10824,7 @@ end)
           <int64 name="WaistAccessoryOverrideStorage">-1</int64>
         </Properties>
       </Item>
-      <Item class="AvatarClothingRules" referent="85">
+      <Item class="AvatarClothingRules" referent="86">
         <Properties>
           <string name="Name">AvatarClothingRules</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10129,7 +10883,7 @@ end)
       </Item>
     </Item>
   </Item>
-  <Item class="LodDataService" referent="86">
+  <Item class="LodDataService" referent="87">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10143,7 +10897,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003be</UniqueId>
     </Properties>
   </Item>
-  <Item class="Packages" referent="87">
+  <Item class="Packages" referent="88">
     <Properties>
       <string name="Name">Packages</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10161,7 +10915,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000390</UniqueId>
     </Properties>
   </Item>
-  <Item class="GuidRegistryService" referent="88">
+  <Item class="GuidRegistryService" referent="89">
     <Properties>
       <string name="Name">GuidRegistryService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10175,7 +10929,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e2500000391</UniqueId>
     </Properties>
   </Item>
-  <Item class="ConfigureServerService" referent="89">
+  <Item class="ConfigureServerService" referent="90">
     <Properties>
       <string name="Name">ConfigureServerService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10189,7 +10943,7 @@ end)
       <UniqueId name="UniqueId">5c146097571060f00a7981d000000398</UniqueId>
     </Properties>
   </Item>
-  <Item class="DataStoreService" referent="90">
+  <Item class="DataStoreService" referent="91">
     <Properties>
       <string name="Name">DataStoreService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10205,7 +10959,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bc</UniqueId>
     </Properties>
   </Item>
-  <Item class="HttpService" referent="91">
+  <Item class="HttpService" referent="92">
     <Properties>
       <string name="Name">HttpService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10220,7 +10974,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003b0</UniqueId>
     </Properties>
   </Item>
-  <Item class="Lighting" referent="92">
+  <Item class="Lighting" referent="93">
     <Properties>
       <string name="Name">Lighting</string>
       <Color3 name="Ambient">
@@ -10275,7 +11029,7 @@ end)
       <string name="TimeOfDay">14:00:00</string>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bd</UniqueId>
     </Properties>
-    <Item class="Sky" referent="93">
+    <Item class="Sky" referent="94">
       <Properties>
         <string name="Name">Sky</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10322,7 +11076,7 @@ end)
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003cf</UniqueId>
       </Properties>
     </Item>
-    <Item class="SunRaysEffect" referent="94">
+    <Item class="SunRaysEffect" referent="95">
       <Properties>
         <string name="Name">SunRays</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10339,7 +11093,7 @@ end)
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d0</UniqueId>
       </Properties>
     </Item>
-    <Item class="Atmosphere" referent="95">
+    <Item class="Atmosphere" referent="96">
       <Properties>
         <string name="Name">Atmosphere</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10368,7 +11122,7 @@ end)
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d1</UniqueId>
       </Properties>
     </Item>
-    <Item class="BloomEffect" referent="96">
+    <Item class="BloomEffect" referent="97">
       <Properties>
         <string name="Name">Bloom</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10386,7 +11140,7 @@ end)
         <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003d2</UniqueId>
       </Properties>
     </Item>
-    <Item class="DepthOfFieldEffect" referent="97">
+    <Item class="DepthOfFieldEffect" referent="98">
       <Properties>
         <string name="Name">DepthOfField</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10406,7 +11160,7 @@ end)
       </Properties>
     </Item>
   </Item>
-  <Item class="ProximityPromptService" referent="98">
+  <Item class="ProximityPromptService" referent="99">
     <Properties>
       <string name="Name">ProximityPromptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10423,7 +11177,7 @@ end)
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003bf</UniqueId>
     </Properties>
   </Item>
-  <Item class="ReplicatedStorage" referent="99">
+  <Item class="ReplicatedStorage" referent="100">
     <Properties>
       <string name="Name">ReplicatedStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -10436,7 +11190,7 @@ end)
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039a</UniqueId>
     </Properties>
-    <Item class="ModuleScript" referent="100">
+    <Item class="ModuleScript" referent="101">
       <Properties>
         <string name="Name">GameAudio</string>
         <BinaryString name="AttributesSerialize">AgAAABAAAABHYW1lQXVkaW9WZXJzaW9uBgAAAAAAABhADAAAAFNraWxsTGlicmFyeQIUAAAAZ2FtZS1hdWRpby9HYW1lQXVkaW8=</BinaryString>
@@ -11160,7 +11914,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef4</UniqueId>
       </Properties>
-      <Item class="Folder" referent="101">
+      <Item class="Folder" referent="102">
         <Properties>
           <string name="Name">Sounds</string>
           <BinaryString name="AttributesSerialize">AQAAAAwAAABTa2lsbExpYnJhcnkCFAAAAGdhbWUtYXVkaW8vR2FtZUF1ZGlv</BinaryString>
@@ -11184,7 +11938,7 @@ return GameAudio
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="102">
+    <Item class="Folder" referent="103">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11206,7 +11960,7 @@ return GameAudio
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">00000000000000000000000000000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="103">
+      <Item class="ModuleScript" referent="104">
         <Properties>
           <string name="Name">MapConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11240,7 +11994,7 @@ return GameAudio
           <UniqueId name="UniqueId">00142f146047d8e5cb1aebae00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="104">
+      <Item class="ModuleScript" referent="105">
         <Properties>
           <string name="Name">MapGenerator</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -11925,7 +12679,7 @@ return MapGenerator
           <UniqueId name="UniqueId">5503e4f991b29adbcb1aebae00000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="105">
+      <Item class="ModuleScript" referent="106">
         <Properties>
           <string name="Name">Biomes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12272,7 +13026,7 @@ return Biomes
           <UniqueId name="UniqueId">286265bb83654189cb1aec6500000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="106">
+      <Item class="ModuleScript" referent="107">
         <Properties>
           <string name="Name">BiomeLighting</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12424,7 +13178,7 @@ return presets
           <UniqueId name="UniqueId">08d32f2c9d7974bfcb1b17ee00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="107">
+      <Item class="ModuleScript" referent="108">
         <Properties>
           <string name="Name">BiomeEventConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12480,7 +13234,7 @@ return BiomeEventConfig
           <UniqueId name="UniqueId">055babde60a4b44ccb1bdedf00000001</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="108">
+      <Item class="ModuleScript" referent="109">
         <Properties>
           <string name="Name">DecorKit</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12655,7 +13409,7 @@ return DecorKit
           <UniqueId name="UniqueId">3200d3dd81b09823cb1bdedf00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="109">
+      <Item class="ModuleScript" referent="110">
         <Properties>
           <string name="Name">SkyboxIds</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12691,7 +13445,7 @@ return DecorKit
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="110">
+    <Item class="Folder" referent="111">
       <Properties>
         <string name="Name">Slimes</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12713,7 +13467,7 @@ return DecorKit
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">03aa9f0ec8618fe7cb1b136600000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="111">
+      <Item class="ModuleScript" referent="112">
         <Properties>
           <string name="Name">SlimeKinds</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12776,7 +13530,7 @@ return {
           <UniqueId name="UniqueId">5ae7061df21fe645cb1b136600000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="112">
+      <Item class="ModuleScript" referent="113">
         <Properties>
           <string name="Name">SlimeMotion</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -12886,7 +13640,7 @@ return SlimeMotion
           <UniqueId name="UniqueId">127739c49f5907b4cb1b136600000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="113">
+      <Item class="ModuleScript" referent="114">
         <Properties>
           <string name="Name">PetConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13017,7 +13771,7 @@ return PetConfig
           <UniqueId name="UniqueId">4b0e5b49d567e9dbcb1b207000000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="114">
+      <Item class="ModuleScript" referent="115">
         <Properties>
           <string name="Name">SlimeModel</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13325,7 +14079,7 @@ return SlimeModel
           <UniqueId name="UniqueId">79b8baa628af9bc9cb1b207000000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="115">
+      <Item class="ModuleScript" referent="116">
         <Properties>
           <string name="Name">SlimeVariants</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13465,7 +14219,7 @@ return Variants
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="116">
+    <Item class="Folder" referent="117">
       <Properties>
         <string name="Name">UI</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13487,7 +14241,7 @@ return Variants
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">05eef5a16d980e79cb1b1b7900000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="117">
+      <Item class="ModuleScript" referent="118">
         <Properties>
           <string name="Name">PolyArt</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13720,6 +14474,34 @@ function icons.Teleport(add)
 	add({ { 50, 14 }, { 74, 46 }, { 60, 46 }, { 60, 74 }, { 40, 74 }, { 40, 46 }, { 26, 46 } }, rgb(255, 248, 232))
 end
 
+function icons.Rebirth(add)
+	local function at(radius, angle)
+		return { 50 + math.cos(angle) * radius, 50 + math.sin(angle) * radius }
+	end
+	-- two arrows chasing each other round a star
+	for half, color in { rgb(255, 120, 190), rgb(112, 214, 255) } do
+		local start = (half - 1) * math.pi + math.rad(200)
+		local step = math.rad(23)
+		for k = 0, 4 do
+			local a, b = start + k * step, start + (k + 1) * step + 0.04
+			add({ at(42, a), at(42, b), at(27, b), at(27, a) }, if k % 2 == 0 then color else color:Lerp(WHITE, 0.18))
+		end
+		local tip = start + 5 * step
+		add({ at(51, tip), at(35, tip + 0.6), at(17, tip) }, color:Lerp(BLACK, 0.08))
+	end
+	gem(add, 50, 50, 17, 8, rgb(255, 206, 62))
+end
+
+function icons.Settings(add)
+	local steel = rgb(196, 208, 224)
+	for k = 0, 7 do
+		local angle = k / 8 * math.pi * 2
+		add(stroke(50, 50, 50 + math.cos(angle) * 45, 50 + math.sin(angle) * 45, 18), steel:Lerp(BLACK, if k > 0 and k < 4 then 0.14 else 0))
+	end
+	gem(add, 50, 50, 33, 8, steel, math.pi / 8)
+	gem(add, 50, 50, 14, 8, rgb(110, 100, 140))
+end
+
 function icons.Meadow(add)
 	add(stroke(50, 50, 50, 94, 7), rgb(74, 168, 64))
 	split(add, { 82, 66 }, { 52, 88 }, { 64, 82 }, { 74, 92 }, rgb(112, 206, 70))
@@ -13937,7 +14719,7 @@ return PolyArt
           <UniqueId name="UniqueId">433ef592880308dacb1b1b7900000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="118">
+      <Item class="ModuleScript" referent="119">
         <Properties>
           <string name="Name">BiomePalette</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -13981,7 +14763,7 @@ return styles
           <UniqueId name="UniqueId">38e544bc360ab96acb1b1d6900000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="119">
+      <Item class="ModuleScript" referent="120">
         <Properties>
           <string name="Name">Motion</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14112,7 +14894,7 @@ return Motion
           <UniqueId name="UniqueId">1c730a41e8928220cb1bdb6000000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="120">
+      <Item class="ModuleScript" referent="121">
         <Properties>
           <string name="Name">PetCollection</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14460,8 +15242,121 @@ return PetCollection
           <UniqueId name="UniqueId">6bc37296a107ceffcb1bfaa600000000</UniqueId>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="122">
+        <Properties>
+          <string name="Name">GameSettings</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[-- The player's options, shared by every client script and saved by the server.
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local GameSettings = {}
+
+GameSettings.FlashColors = {
+	Color3.fromRGB(255, 255, 255),
+	Color3.fromRGB(255, 70, 70),
+	Color3.fromRGB(255, 220, 60),
+	Color3.fromRGB(100, 240, 110),
+	Color3.fromRGB(80, 210, 255),
+	Color3.fromRGB(255, 110, 200),
+}
+
+local values = { master = 1, music = 1, sfx = 1, vfx = true, indicators = true, flash = true, flashColor = 1 }
+
+local signal = Instance.new("BindableEvent")
+GameSettings.Changed = signal.Event -- fires with (key, value)
+
+local BUSES = { Music = "music", SFX = "sfx", UI = "sfx", Character = "sfx", Environmental = "sfx" }
+local audio = ReplicatedStorage:WaitForChild("GameAudio")
+local base = {} -- the game's own level for each bus, in dB
+for bus in BUSES do
+	base[bus] = audio:GetAttribute("Level_" .. bus) or 0
+end
+
+local function mix()
+	for bus, key in BUSES do
+		local volume = values.master * values[key]
+		audio:SetAttribute("Level_" .. bus, base[bus] + 20 * math.log10(math.max(volume, 0.00001)))
+	end
+end
+
+function GameSettings.get(key)
+	return values[key]
+end
+
+function GameSettings.flashColor()
+	return GameSettings.FlashColors[values.flashColor] or GameSettings.FlashColors[1]
+end
+
+local function apply(key, value)
+	if type(value) ~= type(values[key]) or values[key] == value then
+		return false
+	end
+	values[key] = value
+	if key == "master" or key == "music" or key == "sfx" then
+		mix()
+	end
+	signal:Fire(key, value)
+	return true
+end
+
+local touched = false
+local pending = false
+
+function GameSettings.set(key, value)
+	if not apply(key, value) then
+		return
+	end
+	touched = true
+	if pending then
+		return
+	end
+	pending = true
+	task.delay(1, function() -- one save for a whole slider drag
+		pending = false
+		local remote = ReplicatedStorage:FindFirstChild("SaveSettings")
+		if remote then
+			remote:FireServer(values)
+		end
+	end)
+end
+
+local player = Players.LocalPlayer
+local function restore()
+	local saved = player:GetAttribute("SavedSettings")
+	if not saved or touched then
+		return
+	end
+	local ok, data = pcall(HttpService.JSONDecode, HttpService, saved)
+	if ok then
+		for key, value in data do
+			apply(key, value)
+		end
+	end
+end
+player:GetAttributeChangedSignal("SavedSettings"):Connect(restore)
+restore()
+
+return GameSettings
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">4453415977f63fb2cb1c5ba600000001</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="Folder" referent="121">
+    <Item class="Folder" referent="123">
       <Properties>
         <string name="Name">Weapons</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14483,7 +15378,7 @@ return PetCollection
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">3e8b32014bc4e31bcb1b286600000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="122">
+      <Item class="ModuleScript" referent="124">
         <Properties>
           <string name="Name">WeaponConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14557,7 +15452,7 @@ return WeaponConfig
           <UniqueId name="UniqueId">35681a9cce76fefbcb1b286600000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="123">
+      <Item class="ModuleScript" referent="125">
         <Properties>
           <string name="Name">WeaponModel</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14781,7 +15676,7 @@ return WeaponModel
           <UniqueId name="UniqueId">2289c7a147727ad7cb1b286600000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="124">
+      <Item class="ModuleScript" referent="126">
         <Properties>
           <string name="Name">WeaponAnimations</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14959,7 +15854,7 @@ return Animations
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="125">
+    <Item class="Folder" referent="127">
       <Properties>
         <string name="Name">Abilities</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -14981,7 +15876,7 @@ return Animations
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">0ca0ff44b3b4121acb1bd75800000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="126">
+      <Item class="ModuleScript" referent="128">
         <Properties>
           <string name="Name">AbilityConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -15064,7 +15959,7 @@ return AbilityConfig
         </Properties>
       </Item>
     </Item>
-    <Item class="ModuleScript" referent="127">
+    <Item class="ModuleScript" referent="129">
       <Properties>
         <string name="Name">Sfx</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -15136,7 +16031,7 @@ return Sfx
         <UniqueId name="UniqueId">5630387d5c78a9eecb1be51700000000</UniqueId>
       </Properties>
     </Item>
-    <Item class="Folder" referent="128">
+    <Item class="Folder" referent="130">
       <Properties>
         <string name="Name">Upgrades</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -15158,7 +16053,7 @@ return Sfx
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">65180f6a114bb911cb1c3f2300000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="129">
+      <Item class="ModuleScript" referent="131">
         <Properties>
           <string name="Name">UpgradeConfig</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -15229,8 +16124,64 @@ return UpgradeConfig
         </Properties>
       </Item>
     </Item>
+    <Item class="Folder" referent="132">
+      <Properties>
+        <string name="Name">Rebirth</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">152982ebc1161ec3cb1c53d500000000</UniqueId>
+      </Properties>
+      <Item class="ModuleScript" referent="133">
+        <Properties>
+          <string name="Name">RebirthConfig</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[-- Tuning for rebirths.
+local RebirthConfig = {
+	BaseCost = 5000,
+	Multiplier = 2,
+	SpaceRebirths = 1, -- needed to fly to World 2
+}
+
+-- price of the next rebirth for someone who has done `count` of them
+function RebirthConfig.cost(count)
+	return RebirthConfig.BaseCost * RebirthConfig.Multiplier ^ count
+end
+
+return RebirthConfig
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">74a6de6463cbf699cb1c53d500000001</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
   </Item>
-  <Item class="ServerScriptService" referent="130">
+  <Item class="ServerScriptService" referent="134">
     <Properties>
       <string name="Name">ServerScriptService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -15244,7 +16195,7 @@ return UpgradeConfig
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039b</UniqueId>
     </Properties>
-    <Item class="Folder" referent="131">
+    <Item class="Folder" referent="135">
       <Properties>
         <string name="Name">Map</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -15266,7 +16217,7 @@ return UpgradeConfig
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">1c5aece9093a687dcb1aebae00000000</UniqueId>
       </Properties>
-      <Item class="Script" referent="132">
+      <Item class="Script" referent="136">
         <Properties>
           <string name="Name">Lighting</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -15342,7 +16293,7 @@ game:GetService("ReplicatedStorage"):SetAttribute("LightingReady", true)
           <UniqueId name="UniqueId">3c45fc52de93acbecb1aebae00000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="133">
+      <Item class="Script" referent="137">
         <Properties>
           <string name="Name">MapServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -15367,6 +16318,12 @@ local Config = require(Map:WaitForChild("MapConfig"))
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local ProgressStore = require(script.Parent:WaitForChild("ProgressStore"))
 local Gates = require(script.Parent:WaitForChild("Gates"))
+local RebirthStore = require(script.Parent:WaitForChild("RebirthStore"))
+local RebirthConfig = require(ReplicatedStorage:WaitForChild("Rebirth"):WaitForChild("RebirthConfig"))
+local Biomes = require(Map:WaitForChild("Biomes"))
+local ServerScriptService = game:GetService("ServerScriptService")
+local CoinService = require(ServerScriptService:WaitForChild("Coins"):WaitForChild("CoinService"))
+local resetWeapons = ServerScriptService:WaitForChild("Weapons"):WaitForChild("WeaponServer"):WaitForChild("ResetWeapons")
 local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
 
 local seed = if Config.Seed ~= 0 then Config.Seed else Random.new():NextInteger(1, 1000000)
@@ -15539,7 +16496,7 @@ local function checkProgress(player)
 		return
 	end
 	local deadline = os.clock() + 10
-	while player.Parent and not player:GetAttribute("WeaponsLoaded") and os.clock() < deadline do
+	while player.Parent and not (player:GetAttribute("WeaponsLoaded") and RebirthStore.count(player)) and os.clock() < deadline do
 		task.wait(0.1)
 	end
 	if not player:GetAttribute("WeaponsLoaded") then
@@ -15553,6 +16510,11 @@ local function checkProgress(player)
 	local limit = Variants.reach(best)
 	if ProgressStore.furthest(player) // segment > limit then
 		ProgressStore.setBack(player, limit * segment + 30)
+	end
+	-- World 2 needs a rebirth, even for those who flew there before rebirths existed
+	local rebirths = RebirthStore.count(player)
+	if rebirths and rebirths < RebirthConfig.SpaceRebirths and ProgressStore.furthest(player) // segment >= #Biomes.Order then
+		ProgressStore.setBack(player, (#Biomes.Order - 1) * segment + 30)
 	end
 	player:SetAttribute("ProgressChecked", true)
 end
@@ -15616,6 +16578,9 @@ teleport.OnServerEvent:Connect(function(player, segment)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if segment >= #Biomes.Order and (RebirthStore.count(player) or 0) < RebirthConfig.SpaceRebirths then
+		return
+	end
 	if not furthest or segment > furthest // length or not root or not humanoid or humanoid.Health <= 0 or placed[player] ~= character then
 		return
 	end
@@ -15710,9 +16675,71 @@ launch.OnServerEvent:Connect(function(player, segment)
 	teleporting[player] = nil
 end)
 
+-- Rebirth: pay, lose coins, weapons and map progress, then die and respawn in Meadow.
+-- Upgrades, abilities and pets are left alone.
+local rebirth = Instance.new("RemoteFunction")
+rebirth.Name = "RebirthRequest"
+rebirth.Parent = ReplicatedStorage
+
+local function respawnReborn(player)
+	task.wait(0.6) -- time for the menu to close and let go of the character
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root then
+			root.Anchored = false
+		end
+		humanoid.Health = 0
+	end
+	while player.Parent and player.Character == character do
+		task.wait(0.1)
+	end
+	player:SetAttribute("Rebirthing", nil)
+	teleporting[player] = nil
+end
+
+rebirth.OnServerInvoke = function(player)
+	local count = RebirthStore.count(player)
+	if not count or not player:GetAttribute("WeaponsLoaded") or not ProgressStore.furthest(player) then
+		return false, "Still loading, try again"
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if teleporting[player] or not humanoid or humanoid.Health <= 0 or placed[player] ~= character then
+		return false, "Try again in a moment"
+	end
+	local price = RebirthConfig.cost(count)
+	if (player:GetAttribute("Coins") or 0) < price then
+		return false, "Not enough coins"
+	end
+
+	teleporting[player] = true -- no teleports or launches meanwhile
+	player:SetAttribute("Rebirthing", true)
+	local taken = CoinService.takeAll(player, price)
+	if not taken or not RebirthStore.add(player) then
+		if taken then
+			CoinService.add(player, taken)
+		end
+		player:SetAttribute("Rebirthing", nil)
+		teleporting[player] = nil
+		return false, "Could not save, try again"
+	end
+
+	placed[player] = nil -- stop recording this character's position as progress
+	CoinService.clearDrops(player)
+	resetWeapons:Invoke(player)
+	ProgressStore.setBack(player, 0)
+	Gates.forget(player)
+	player:SetAttribute("TeleportedAt", workspace:GetServerTimeNow())
+	task.spawn(respawnReborn, player)
+	return true
+end
+
 local function onPlayer(player)
 	player.RespawnLocation = spawnLocation
 	task.spawn(ProgressStore.load, player)
+	task.spawn(RebirthStore.load, player)
 	player.CharacterAdded:Connect(function(character)
 		sendToSaved(player, character)
 	end)
@@ -15746,7 +16773,7 @@ while true do
 			end
 			player:SetAttribute("Distance", math.max(math.floor(root.Position.Z), 0))
 			player:SetAttribute("Biome", MapGenerator.biomeName(seed, root.Position.Z))
-			if placed[player] == player.Character then
+			if placed[player] == player.Character and not player:GetAttribute("Rebirthing") then
 				ProgressStore.reach(player, root.Position.Z)
 			end
 		end
@@ -15779,7 +16806,7 @@ end
           <UniqueId name="UniqueId">2b69c4014e2aaea5cb1aebae00000005</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="134">
+      <Item class="ModuleScript" referent="138">
         <Properties>
           <string name="Name">BiomeEvents</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -15908,7 +16935,7 @@ return BiomeEvents
           <UniqueId name="UniqueId">6c8070aa8852ea04cb1bdedf00000003</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="135">
+      <Item class="ModuleScript" referent="139">
         <Properties>
           <string name="Name">ProgressStore</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -16072,7 +17099,7 @@ return ProgressStore
           <UniqueId name="UniqueId">754174840bb5e882cb1bdf9800000001</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="136">
+      <Item class="ModuleScript" referent="140">
         <Properties>
           <string name="Name">Gates</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -16094,6 +17121,7 @@ local Config = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapCo
 local Variants = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
 local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
 local Biomes = require(ReplicatedStorage.Map:WaitForChild("Biomes"))
+local RebirthConfig = require(ReplicatedStorage:WaitForChild("Rebirth"):WaitForChild("RebirthConfig"))
 local ProgressStore = require(script.Parent:WaitForChild("ProgressStore"))
 
 local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
@@ -16140,10 +17168,27 @@ function Gates.reset(player, segment)
 	end
 end
 
+-- the rocket off Earth (and every one after it) needs a rebirth
+local function grounded(player, segment)
+	return segment >= #Biomes.Order - 1 and (player:GetAttribute("Rebirths") or 0) < RebirthConfig.SpaceRebirths
+end
+
+-- rebirth: kills, bosses and the open gate all start over
+function Gates.forget(player)
+	open[player] = nil
+	kills[player] = nil
+	bosses[player] = nil
+	player:SetAttribute("RocketReady", false)
+	player:SetAttribute("GateBoss", false)
+	player:SetAttribute("GateKills", 0)
+	player:SetAttribute("GateSegment", 0)
+	player:SetAttribute("GateLimit", SEGMENT - 1)
+end
+
 -- true when this player may board the rocket at the end of `segment`
 function Gates.canLaunch(player, segment)
 	local at = open[player]
-	if not at or not Biomes.isRocket(segment) then
+	if not at or not Biomes.isRocket(segment) or grounded(player, segment) then
 		return false
 	end
 	return segment < at or (segment == at and player:GetAttribute("RocketReady") == true)
@@ -16162,7 +17207,7 @@ function Gates.step(targets)
 	for _, entry in targets do
 		local player, root = entry.player, entry.root
 		local furthest = ProgressStore.furthest(player)
-		if not furthest or not player:GetAttribute("ProgressChecked") then
+		if not furthest or not player:GetAttribute("ProgressChecked") or player:GetAttribute("Rebirthing") then
 			continue
 		end
 		local segment = open[player] or segmentOf(furthest)
@@ -16170,7 +17215,7 @@ function Gates.step(targets)
 		local count = kills[player] and kills[player][segment] or 0
 		local beaten = bosses[player] and bosses[player][segment] or false
 		local met = beaten and count >= need.kills and tierOf(player) >= need.tier
-		player:SetAttribute("RocketReady", met and Biomes.isRocket(segment))
+		player:SetAttribute("RocketReady", met and Biomes.isRocket(segment) and not grounded(player, segment))
 		-- rocket segments only advance by flying
 		if met and not Biomes.isRocket(segment) then
 			segment += 1
@@ -16205,7 +17250,7 @@ return Gates
           <UniqueId name="UniqueId">3dfe4b5a4cf21e2bcb1bf39700000001</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="137">
+      <Item class="ModuleScript" referent="141">
         <Properties>
           <string name="Name">Meteors</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -16324,8 +17369,92 @@ return Meteors
           <UniqueId name="UniqueId">4c609fafb656989dcb1c4dbd00000001</UniqueId>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="142">
+        <Properties>
+          <string name="Name">RebirthStore</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+
+local RebirthStore = {}
+
+local storeOk, store = pcall(function()
+	return DataStoreService:GetDataStore("PlayerRebirths_v1")
+end)
+if not storeOk then
+	warn("Rebirths are unavailable: " .. tostring(store))
+	store = nil
+end
+
+local counts = {}
+
+-- the count stays unknown until it loads, so a failed read can never overwrite it
+function RebirthStore.load(player)
+	local attempt = 0
+	while store and player.Parent and not counts[player] do
+		attempt += 1
+		local ok, value = pcall(function()
+			return store:GetAsync("p" .. player.UserId)
+		end)
+		if ok and player.Parent then
+			counts[player] = value or 0
+			player:SetAttribute("Rebirths", counts[player])
+		elseif not ok then
+			warn("Rebirth load failed: " .. tostring(value))
+			task.wait(math.min(attempt * 2, 30))
+		end
+	end
+end
+
+function RebirthStore.count(player)
+	return counts[player]
+end
+
+-- true only once the new count is safely saved
+function RebirthStore.add(player)
+	local count = counts[player]
+	if not count then
+		return false
+	end
+	local ok, result = pcall(function()
+		return store:UpdateAsync("p" .. player.UserId, function(old)
+			return math.max(old or 0, count + 1)
+		end)
+	end)
+	if not ok then
+		warn("Rebirth save failed: " .. tostring(result))
+		return false
+	end
+	if player.Parent then
+		counts[player] = result
+		player:SetAttribute("Rebirths", result)
+	end
+	return true
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	counts[player] = nil
+end)
+
+return RebirthStore
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">742e3d39b497247ccb1c53d500000002</UniqueId>
+        </Properties>
+      </Item>
     </Item>
-    <Item class="Folder" referent="138">
+    <Item class="Folder" referent="143">
       <Properties>
         <string name="Name">Slimes</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -16347,7 +17476,7 @@ return Meteors
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">5f7c2777bb0d66f7cb1b136600000001</UniqueId>
       </Properties>
-      <Item class="Script" referent="139">
+      <Item class="Script" referent="144">
         <Properties>
           <string name="Name">SlimeServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17617,7 +18746,7 @@ end
           <UniqueId name="UniqueId">2b8059d270093f97cb1b136600000005</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="140">
+      <Item class="ModuleScript" referent="145">
         <Properties>
           <string name="Name">Hearts</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17690,7 +18819,7 @@ return Hearts
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="141">
+    <Item class="Folder" referent="146">
       <Properties>
         <string name="Name">Coins</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17712,7 +18841,7 @@ return Hearts
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">30fd29ac379e5e80cb1b1f7c00000000</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="142">
+      <Item class="ModuleScript" referent="147">
         <Properties>
           <string name="Name">CoinService</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17792,6 +18921,7 @@ local function load(session)
 				session.stored = value or 0
 				publish(session)
 			end
+			session.loaded = true
 			return
 		end
 		warn("Coin load failed: " .. tostring(value))
@@ -17803,7 +18933,7 @@ local function join(player)
 	if sessions[player] then
 		return
 	end
-	local session = { player = player, key = "p" .. player.UserId, stored = 0, pending = 0 }
+	local session = { player = player, key = "p" .. player.UserId, stored = 0, pending = 0, loaded = not store }
 	sessions[player] = session
 	publish(session)
 	if store then
@@ -17842,6 +18972,35 @@ function CoinService.spend(player, price)
 	publish(session)
 	task.spawn(save, session)
 	return true
+end
+
+-- empties the whole balance if it holds at least `least`; returns what was taken
+function CoinService.takeAll(player, least)
+	local session = sessions[player]
+	if not session or not session.loaded then
+		return nil
+	end
+	while session.saving do
+		task.wait()
+	end
+	local total = session.stored + session.pending
+	if total < least then
+		return nil
+	end
+	session.pending -= total
+	publish(session)
+	task.spawn(save, session)
+	return total
+end
+
+-- forgets coins still lying on the ground
+function CoinService.clearDrops(player)
+	for id, drop in drops do
+		if drop.player == player then
+			drops[id] = nil
+		end
+	end
+	remote:FireClient(player, "clear")
 end
 
 function CoinService.save(player)
@@ -17913,7 +19072,7 @@ return CoinService
           <UniqueId name="UniqueId">3c3c21d9024e0fa2cb1b1f7c00000002</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="143">
+      <Item class="ModuleScript" referent="148">
         <Properties>
           <string name="Name">ComboService</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -17996,7 +19155,7 @@ return ComboService
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="144">
+    <Item class="Folder" referent="149">
       <Properties>
         <string name="Name">Pets</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -18018,7 +19177,7 @@ return ComboService
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7993b3548666b5b9cb1b207000000000</UniqueId>
       </Properties>
-      <Item class="Script" referent="145">
+      <Item class="Script" referent="150">
         <Properties>
           <string name="Name">PetServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -18310,7 +19469,7 @@ end)
           <UniqueId name="UniqueId">056044dce99f3d38cb1b207000000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="146">
+      <Item class="ModuleScript" referent="151">
         <Properties>
           <string name="Name">PetCombat</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -18700,7 +19859,7 @@ return PetCombat
           <UniqueId name="UniqueId">0b234df6be39a79acb1b27bd00000000</UniqueId>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="147">
+      <Item class="ModuleScript" referent="152">
         <Properties>
           <string name="Name">PetState</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -18747,7 +19906,7 @@ return PetState
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="148">
+    <Item class="Folder" referent="153">
       <Properties>
         <string name="Name">Weapons</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -18769,7 +19928,7 @@ return PetState
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">29c25e3ac98847c2cb1b286600000001</UniqueId>
       </Properties>
-      <Item class="Script" referent="149">
+      <Item class="Script" referent="154">
         <Properties>
           <string name="Name">WeaponServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -18856,15 +20015,21 @@ local function save(player)
 		return true
 	end
 	session.dirty = false
+	local wiped = 0
 	local ok, problem = pcall(function()
 		store:UpdateAsync("p" .. player.UserId, function(old)
-			local owned = old and old.owned or {}
+			-- after a rebirth the saved weapons are replaced, not merged
+			wiped = session.wipes
+			local owned = wiped == 0 and old and old.owned or {}
 			for key in session.owned do
 				owned[key] = true
 			end
 			return { owned = owned, equipped = session.equipped }
 		end)
 	end)
+	if ok and session.wipes == wiped then
+		session.wipes = 0
+	end
 	if not ok then
 		session.dirty = true
 		warn("Weapon save failed: " .. tostring(problem))
@@ -18873,7 +20038,7 @@ local function save(player)
 end
 
 local function join(player)
-	local session = { owned = { [STARTER] = true }, equipped = STARTER, loaded = not store }
+	local session = { owned = { [STARTER] = true }, equipped = STARTER, loaded = not store, wipes = 0 }
 	sessions[player] = session
 	player.CharacterAdded:Connect(function(character)
 		character:WaitForChild("Humanoid")
@@ -18934,6 +20099,24 @@ equip.OnServerEvent:Connect(function(player, key)
 	publish(player, session)
 end)
 
+-- used by rebirth: back to the starter weapon only
+local reset = Instance.new("BindableFunction")
+reset.Name = "ResetWeapons"
+reset.OnInvoke = function(player)
+	local session = sessions[player]
+	if not session or not session.loaded then
+		return false
+	end
+	session.owned = { [STARTER] = true }
+	session.equipped = STARTER
+	session.wipes += 1
+	session.dirty = true
+	publish(player, session)
+	task.spawn(save, player)
+	return true
+end
+reset.Parent = script
+
 Players.PlayerAdded:Connect(join)
 Players.PlayerRemoving:Connect(function(player)
 	save(player)
@@ -18964,7 +20147,7 @@ end)
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="150">
+    <Item class="Folder" referent="155">
       <Properties>
         <string name="Name">Abilities</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -18986,7 +20169,7 @@ end)
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">3f2311db564b8ef8cb1bd75800000001</UniqueId>
       </Properties>
-      <Item class="ModuleScript" referent="151">
+      <Item class="ModuleScript" referent="156">
         <Properties>
           <string name="Name">AbilityCombat</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19162,7 +20345,7 @@ return AbilityCombat
           <UniqueId name="UniqueId">40681e42eb164be3cb1bd75800000004</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="152">
+      <Item class="Script" referent="157">
         <Properties>
           <string name="Name">AbilityServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19350,7 +20533,7 @@ end)
         </Properties>
       </Item>
     </Item>
-    <Item class="Script" referent="153">
+    <Item class="Script" referent="158">
       <Properties>
         <string name="Name">PlayerStatus</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19395,7 +20578,7 @@ end
         <UniqueId name="UniqueId">0dadfce36835ff04cb1bfc4b00000000</UniqueId>
       </Properties>
     </Item>
-    <Item class="Folder" referent="154">
+    <Item class="Folder" referent="159">
       <Properties>
         <string name="Name">Upgrades</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19417,7 +20600,7 @@ end
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">5a6735191b47fdf8cb1c3f2300000001</UniqueId>
       </Properties>
-      <Item class="Script" referent="155">
+      <Item class="Script" referent="160">
         <Properties>
           <string name="Name">UpgradeServer</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19592,8 +20775,398 @@ end)
         </Properties>
       </Item>
     </Item>
+    <Item class="Folder" referent="161">
+      <Properties>
+        <string name="Name">Settings</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">059fd922117b031ecb1c5ba600000000</UniqueId>
+      </Properties>
+      <Item class="Script" referent="162">
+        <Properties>
+          <string name="Name">SettingsServer</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[-- Saves each player's options.
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local storeOk, store = pcall(function()
+	return DataStoreService:GetDataStore("PlayerSettings_v1")
+end)
+if not storeOk then
+	store = nil
+end
+
+local remote = Instance.new("RemoteEvent")
+remote.Name = "SaveSettings"
+remote.Parent = ReplicatedStorage
+
+local changed = {} -- settings not yet written
+
+local function clean(data)
+	local result = {}
+	for _, key in { "master", "music", "sfx" } do
+		local value = data[key]
+		if type(value) == "number" and value == value then
+			result[key] = math.clamp(value, 0, 1)
+		end
+	end
+	for _, key in { "vfx", "indicators", "flash" } do
+		if type(data[key]) == "boolean" then
+			result[key] = data[key]
+		end
+	end
+	local color = data.flashColor
+	if type(color) == "number" and color % 1 == 0 and color >= 1 and color <= 6 then
+		result.flashColor = color
+	end
+	return result
+end
+
+local function save(player)
+	local text = changed[player]
+	if not text or not store then
+		return
+	end
+	changed[player] = nil
+	local ok, problem = pcall(function()
+		store:SetAsync("p" .. player.UserId, text)
+	end)
+	if not ok then
+		changed[player] = changed[player] or text
+		warn("Settings save failed: " .. tostring(problem))
+	end
+end
+
+local function join(player)
+	if not store then
+		return
+	end
+	local ok, text = pcall(function()
+		return store:GetAsync("p" .. player.UserId)
+	end)
+	if ok and text and not changed[player] then
+		player:SetAttribute("SavedSettings", text)
+	end
+end
+
+remote.OnServerEvent:Connect(function(player, data)
+	if type(data) == "table" then
+		changed[player] = HttpService:JSONEncode(clean(data))
+	end
+end)
+
+Players.PlayerAdded:Connect(join)
+Players.PlayerRemoving:Connect(function(player)
+	save(player)
+	changed[player] = nil
+end)
+for _, player in Players:GetPlayers() do
+	task.spawn(join, player)
+end
+
+game:BindToClose(function()
+	for player in changed do
+		save(player)
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(60)
+		for player in changed do
+			task.spawn(save, player)
+		end
+	end
+end)
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">119fb4c765bfb38acb1c5ba600000002</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="163">
+      <Properties>
+        <string name="Name">Leaderboard</string>
+        <BinaryString name="AttributesSerialize"></BinaryString>
+        <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+        <Content name="ExplorerIconContent">
+          <null>
+          </null>
+        </Content>
+        <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+        <Color3 name="IconTint">
+          <R>0</R>
+          <G>0</G>
+          <B>0</B>
+        </Color3>
+        <bool name="DefinesCapabilities">false</bool>
+        <BinaryString name="SerializedOverrides">
+        </BinaryString>
+        <int64 name="SourceAssetId">-1</int64>
+        <BinaryString name="Tags"></BinaryString>
+        <UniqueId name="UniqueId">2fed83279385218bcb1c650c00000000</UniqueId>
+      </Properties>
+      <Item class="Script" referent="164">
+        <Properties>
+          <string name="Name">LeaderboardServer</string>
+          <BinaryString name="AttributesSerialize"></BinaryString>
+          <SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+          <bool name="Disabled">false</bool>
+          <UniqueId name="HistoryId">00000000000000000000000000000000</UniqueId>
+          <ContentId name="LinkedSource">
+            <null>
+            </null>
+          </ContentId>
+          <token name="RunContext">0</token>
+          <bool name="DefinesCapabilities">false</bool>
+          <string name="ScriptGuid"></string>
+          <BinaryString name="SerializedOverrides">
+          </BinaryString>
+          <string name="Source"><![CDATA[local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserService = game:GetService("UserService")
+
+local SAVE_EVERY = 60
+local SETTLE = 20 -- give saved data time to load before recording it
+local TOP = 100
+local MAX_PAGES = 10 -- exact place is searched this deep (1000 players)
+
+local BOARDS = { Distance = "Furthest", Rebirths = "Rebirths", Coins = "Coins" }
+
+local stores = {}
+for board in BOARDS do
+	local ok, store = pcall(DataStoreService.GetOrderedDataStore, DataStoreService, "Leaderboard_" .. board .. "_v1")
+	if ok then
+		stores[board] = store
+	end
+end
+
+local joined, written, names, tops, places, asked = {}, {}, {}, {}, {}, {}
+
+local function value(player, board)
+	local amount = player:GetAttribute(BOARDS[board])
+	return if amount then math.max(math.floor(amount), 0) else nil
+end
+
+local function ready(player)
+	return joined[player] and os.clock() - joined[player] >= SETTLE
+end
+
+local function record(player)
+	if not ready(player) then
+		return
+	end
+	for board, store in stores do
+		local amount = value(player, board)
+		local last = written[player.UserId]
+		if amount and last and last[board] ~= amount then
+			local ok = pcall(store.SetAsync, store, tostring(player.UserId), amount)
+			if ok then
+				last[board] = amount
+			end
+		end
+	end
+end
+
+local function join(player)
+	joined[player] = os.clock()
+	written[player.UserId] = {}
+end
+
+Players.PlayerAdded:Connect(join)
+for _, player in Players:GetPlayers() do
+	join(player)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	record(player)
+	joined[player], asked[player] = nil, nil
+	written[player.UserId], places[player.UserId] = nil, nil
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(SAVE_EVERY)
+		for _, player in Players:GetPlayers() do
+			task.spawn(record, player)
+		end
+	end
+end)
+
+local function saved(board)
+	local cache = tops[board]
+	if cache and os.clock() - cache.time < 60 then
+		return cache.list
+	end
+	local ok, list = pcall(function()
+		return stores[board]:GetSortedAsync(false, TOP):GetCurrentPage()
+	end)
+	if not ok then
+		return if cache then cache.list else nil
+	end
+	tops[board] = { time = os.clock(), list = list }
+	return list
+end
+
+local function lookUp(ids)
+	local missing = {}
+	for _, id in ids do
+		if not names[id] then
+			table.insert(missing, id)
+		end
+	end
+	if #missing == 0 then
+		return
+	end
+	local ok, infos = pcall(UserService.GetUserInfosByUserIdsAsync, UserService, missing)
+	if ok then
+		for _, info in infos do
+			names[info.Id] = info.DisplayName
+		end
+	end
+end
+
+local function search(board, amount)
+	local cached = places[amount.id] and places[amount.id][board]
+	if cached and cached.value == amount.value and os.clock() - cached.time < 120 then
+		return cached.rank
+	end
+	local rank = nil
+	pcall(function()
+		local pages = stores[board]:GetSortedAsync(false, 100)
+		local above = 0
+		for _ = 1, MAX_PAGES do
+			for _, entry in pages:GetCurrentPage() do
+				if entry.value <= amount.value or tonumber(entry.key) == amount.id then
+					if tonumber(entry.key) ~= amount.id and entry.value > amount.value then
+						continue
+					end
+					rank = above + 1
+					return
+				end
+				above += 1
+			end
+			if pages.IsFinished then
+				rank = above + 1
+				return
+			end
+			pages:AdvanceToNextPageAsync()
+		end
+	end)
+	places[amount.id] = places[amount.id] or {}
+	places[amount.id][board] = { value = amount.value, rank = rank, time = os.clock() }
+	return rank
+end
+
+local function build(player, board)
+	local list = saved(board)
+	if not list then
+		return nil
+	end
+	local amounts = {}
+	for _, entry in list do
+		amounts[tonumber(entry.key)] = entry.value
+	end
+	-- players in this server show their live numbers
+	for _, other in Players:GetPlayers() do
+		local amount = value(other, board)
+		if amount and ready(other) then
+			amounts[other.UserId] = amount
+			names[other.UserId] = other.DisplayName
+		end
+	end
+	local rows = {}
+	for id, amount in amounts do
+		if amount > 0 then
+			table.insert(rows, { id = id, value = amount })
+		end
+	end
+	table.sort(rows, function(a, b)
+		return if a.value == b.value then a.id < b.id else a.value > b.value
+	end)
+	while #rows > TOP do
+		table.remove(rows)
+	end
+	local ids, mine = {}, nil
+	for rank, row in rows do
+		table.insert(ids, row.id)
+		if row.id == player.UserId then
+			mine = rank
+		end
+	end
+	lookUp(ids)
+	for _, row in rows do
+		row.name = names[row.id] or ("Player " .. row.id)
+	end
+	local own = value(player, board) or 0
+	if not mine and own > 0 then
+		mine = search(board, { id = player.UserId, value = own })
+		if mine and #rows >= TOP then
+			mine = math.max(mine, TOP + 1)
+		end
+	end
+	return { rows = rows, rank = mine, value = own }
+end
+
+local remote = Instance.new("RemoteFunction")
+remote.Name = "LeaderboardRequest"
+remote.Parent = ReplicatedStorage
+
+remote.OnServerInvoke = function(player, board)
+	if type(board) ~= "string" or not stores[board] then
+		return nil
+	end
+	asked[player] = asked[player] or {}
+	local last = asked[player][board]
+	if last and os.clock() - last.time < 10 then
+		return last.result
+	end
+	local entry = { time = os.clock(), result = last and last.result }
+	asked[player][board] = entry
+	entry.result = build(player, board)
+	return entry.result
+end
+]]></string>
+          <int64 name="SourceAssetId">-1</int64>
+          <BinaryString name="Tags"></BinaryString>
+          <UniqueId name="UniqueId">2deb82254024fd1dcb1c650c00000002</UniqueId>
+        </Properties>
+      </Item>
+    </Item>
   </Item>
-  <Item class="ServerStorage" referent="156">
+  <Item class="ServerStorage" referent="165">
     <Properties>
       <string name="Name">ServerStorage</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19606,7 +21179,7 @@ end)
       <BinaryString name="Tags"></BinaryString>
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e250000039c</UniqueId>
     </Properties>
-    <Item class="Folder" referent="157">
+    <Item class="Folder" referent="166">
       <Properties>
         <string name="Name">.build</string>
         <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19628,7 +21201,7 @@ end)
         <BinaryString name="Tags"></BinaryString>
         <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef1</UniqueId>
       </Properties>
-      <Item class="Script" referent="158">
+      <Item class="Script" referent="167">
         <Properties>
           <string name="Name">notes</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19653,7 +21226,7 @@ end)
           <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000ef2</UniqueId>
         </Properties>
       </Item>
-      <Item class="Script" referent="159">
+      <Item class="Script" referent="168">
         <Properties>
           <string name="Name">task</string>
           <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19679,7 +21252,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       </Item>
     </Item>
   </Item>
-  <Item class="ServiceVisibilityService" referent="160">
+  <Item class="ServiceVisibilityService" referent="169">
     <Properties>
       <string name="Name">ServiceVisibilityService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19695,7 +21268,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <BinaryString name="VisibleServices"><![CDATA[AQAAAAIQAAAAVm9pY2VDaGF0U2VydmljZQ==]]></BinaryString>
     </Properties>
   </Item>
-  <Item class="Teams" referent="161">
+  <Item class="Teams" referent="170">
     <Properties>
       <string name="Name">Teams</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19709,7 +21282,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c0</UniqueId>
     </Properties>
   </Item>
-  <Item class="TestService" referent="162">
+  <Item class="TestService" referent="171">
     <Properties>
       <string name="Name">TestService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19732,7 +21305,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c1</UniqueId>
     </Properties>
   </Item>
-  <Item class="UGCAvatarService" referent="163">
+  <Item class="UGCAvatarService" referent="172">
     <Properties>
       <string name="Name">UGCAvatarService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19746,7 +21319,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003c2</UniqueId>
     </Properties>
   </Item>
-  <Item class="VideoService" referent="164">
+  <Item class="VideoService" referent="173">
     <Properties>
       <string name="Name">VideoService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19760,7 +21333,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">4aa65d52c7ca50ef0a797e25000003e7</UniqueId>
     </Properties>
   </Item>
-  <Item class="VoiceChatService" referent="165">
+  <Item class="VoiceChatService" referent="174">
     <Properties>
       <string name="Name">VoiceChatService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19778,7 +21351,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <token name="UseAudioApi">2</token>
     </Properties>
   </Item>
-  <Item class="BranchService" referent="166">
+  <Item class="BranchService" referent="175">
     <Properties>
       <string name="Name">Instance</string>
       <BinaryString name="AttributesSerialize"></BinaryString>
@@ -19794,7 +21367,7 @@ Scene: Set the place up as the standard default baseplate scene, with a flat bas
       <UniqueId name="UniqueId">7ef5e2bed116a3400b3d920a00000edd</UniqueId>
     </Properties>
   </Item>
-  <Item class="PermissionsService" referent="167">
+  <Item class="PermissionsService" referent="176">
     <Properties>
       <string name="Name">PermissionsService</string>
       <BinaryString name="AttributesSerialize"></BinaryString>

@@ -1,4 +1,5 @@
 -- The kill combo and its time window, floating where the last slime died.
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -44,6 +45,9 @@ end
 
 ReplicatedStorage:WaitForChild("ComboPop").OnClientEvent:Connect(function(position, count)
 	clear()
+	if not GameSettings.get("indicators") then
+		return
+	end
 	local anchor = make("Part", workspace, {
 		Anchored = true,
 		CanCollide = false,
@@ -88,6 +92,6 @@ RunService.RenderStepped:Connect(function()
 		return
 	end
 	local menus = playerGui:FindFirstChild("Menus")
-	current.board.Enabled = not (menus and menus:GetAttribute("Open"))
+	current.board.Enabled = GameSettings.get("indicators") and not (menus and menus:GetAttribute("Open"))
 	current.fill.Size = UDim2.fromScale(math.clamp(left / (player:GetAttribute("ComboWindow") or 5), 0, 1), 1)
 end)

@@ -1,3 +1,4 @@
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local AssetService = game:GetService("AssetService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -198,6 +199,9 @@ local function emit(pool, data)
 end
 
 local function splash(position, color, radius, count, power)
+	if not GameSettings.get("vfx") then
+		return
+	end
 	for i = 1, count do
 		local angle = i / count * math.pi * 2 + random:NextNumber(-0.3, 0.3)
 		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
@@ -217,6 +221,9 @@ local function splash(position, color, radius, count, power)
 end
 
 local function puff(position, radius)
+	if not GameSettings.get("vfx") then
+		return
+	end
 	for _ = 1, 18 do
 		local direction = random:NextUnitVector()
 		emit(squarePool, {
@@ -353,6 +360,9 @@ floorParams.FilterType = Enum.RaycastFilterType.Include
 floorParams.FilterDescendantsInstances = { workspace:WaitForChild("Trail") }
 
 local function puddle(position, color)
+	if not GameSettings.get("vfx") then
+		return
+	end
 	local hit = workspace:Raycast(position + UP * 6, -UP * 20, floorParams)
 	if not hit then
 		return
@@ -384,15 +394,17 @@ local function weaponHit(slime)
 	if not visual or not visual.part.Parent then
 		return
 	end
-	local flash = Instance.new("Highlight")
-	flash.FillColor = WHITE
-	flash.FillTransparency = 0
-	flash.OutlineColor = BLACK
-	flash.OutlineTransparency = 0
-	flash.DepthMode = Enum.HighlightDepthMode.Occluded
-	flash.Parent = visual.part
-	TweenService:Create(flash, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { FillTransparency = 1 }):Play()
-	Debris:AddItem(flash, 0.2)
+	if GameSettings.get("flash") then
+		local flash = Instance.new("Highlight")
+		flash.FillColor = GameSettings.flashColor()
+		flash.FillTransparency = 0
+		flash.OutlineColor = BLACK
+		flash.OutlineTransparency = 0
+		flash.DepthMode = Enum.HighlightDepthMode.Occluded
+		flash.Parent = visual.part
+		TweenService:Create(flash, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { FillTransparency = 1 }):Play()
+		Debris:AddItem(flash, 0.2)
+	end
 
 	local position = visual.part.Position
 	local radius = 2.7 * visual.scale
@@ -411,6 +423,10 @@ local function critPopup(slime)
 		return
 	end
 	local position = visual.part.Position
+	if not GameSettings.get("indicators") then
+		splash(position, rgb(255, 224, 80), 2.7 * visual.scale * 0.6, 14, 1.4)
+		return
+	end
 	local anchor = Instance.new("Part")
 	anchor.Anchored = true
 	anchor.CanCollide = false
@@ -497,7 +513,7 @@ local function dizzy(slime)
 		return
 	end
 	local stars = {}
-	for index = 1, 5 do
+	for index = 1, if GameSettings.get("vfx") then 5 else 0 do
 		local star = shardTemplate:Clone()
 		star.Color = rgb(255, 228, 60)
 		star.Size = Vector3.one * 1.4
@@ -520,6 +536,7 @@ local function dizzy(slime)
 	label.TextColor3 = rgb(120, 240, 255)
 	label.TextStrokeTransparency = 0
 	label.Text = "DIZZY! 2x DAMAGE"
+	gui.Enabled = GameSettings.get("indicators")
 	label.Parent = gui
 	local connection
 	connection = RunService.RenderStepped:Connect(function()

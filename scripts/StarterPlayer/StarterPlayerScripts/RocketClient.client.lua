@@ -1,4 +1,5 @@
 -- The rocket at the end of each rocket segment, and the flight to the next planet.
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -214,7 +215,7 @@ local HOT, WARM, COOL = rgb(255, 240, 130), rgb(255, 140, 40), rgb(230, 60, 50)
 
 -- with `anchor`, position and velocity are measured from the rocket, so the flame rides with it
 local function hexagon(position, velocity, size, life, color, anchor)
-	if #flames > 160 then
+	if #flames > 160 or not GameSettings.get("vfx") then
 		return
 	end
 	local bars = {}

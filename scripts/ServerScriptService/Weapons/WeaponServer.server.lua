@@ -69,15 +69,21 @@ local function save(player)
 		return true
 	end
 	session.dirty = false
+	local wiped = 0
 	local ok, problem = pcall(function()
 		store:UpdateAsync("p" .. player.UserId, function(old)
-			local owned = old and old.owned or {}
+			-- after a rebirth the saved weapons are replaced, not merged
+			wiped = session.wipes
+			local owned = wiped == 0 and old and old.owned or {}
 			for key in session.owned do
 				owned[key] = true
 			end
 			return { owned = owned, equipped = session.equipped }
 		end)
 	end)
+	if ok and session.wipes == wiped then
+		session.wipes = 0
+	end
 	if not ok then
 		session.dirty = true
 		warn("Weapon save failed: " .. tostring(problem))
@@ -86,7 +92,7 @@ local function save(player)
 end
 
 local function join(player)
-	local session = { owned = { [STARTER] = true }, equipped = STARTER, loaded = not store }
+	local session = { owned = { [STARTER] = true }, equipped = STARTER, loaded = not store, wipes = 0 }
 	sessions[player] = session
 	player.CharacterAdded:Connect(function(character)
 		character:WaitForChild("Humanoid")
@@ -146,6 +152,24 @@ equip.OnServerEvent:Connect(function(player, key)
 	session.dirty = true
 	publish(player, session)
 end)
+
+-- used by rebirth: back to the starter weapon only
+local reset = Instance.new("BindableFunction")
+reset.Name = "ResetWeapons"
+reset.OnInvoke = function(player)
+	local session = sessions[player]
+	if not session or not session.loaded then
+		return false
+	end
+	session.owned = { [STARTER] = true }
+	session.equipped = STARTER
+	session.wipes += 1
+	session.dirty = true
+	publish(player, session)
+	task.spawn(save, player)
+	return true
+end
+reset.Parent = script
 
 Players.PlayerAdded:Connect(join)
 Players.PlayerRemoving:Connect(function(player)

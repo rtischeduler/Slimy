@@ -1,4 +1,5 @@
 -- The sky of the planets: drifting rocks, shooting stars, and meteors that hit the ground.
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -69,7 +70,7 @@ local function inSpace()
 end
 
 local function spark(position, velocity, size, life, color)
-	if #sparks > 120 then
+	if #sparks > 120 or not GameSettings.get("vfx") then
 		return
 	end
 	local p = part(Vector3.one * size, color, Enum.Material.Neon)
@@ -110,7 +111,7 @@ end)
 
 RunService.RenderStepped:Connect(function(dt)
 	local camera = workspace.CurrentCamera
-	local space = inSpace()
+	local space = inSpace() and GameSettings.get("vfx") -- sky rocks and shooting stars
 	local eye = camera.CFrame.Position
 	local now = os.clock()
 
@@ -191,7 +192,7 @@ end)
 
 -- runs after the camera is placed; only shifts position, so aim never drifts
 RunService:BindToRenderStep("MeteorShake", Enum.RenderPriority.Camera.Value + 2, function(dt)
-	if shake < 0.01 then
+	if shake < 0.01 or not GameSettings.get("vfx") then
 		shake = 0
 		return
 	end

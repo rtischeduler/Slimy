@@ -7,6 +7,12 @@ local Config = require(Map:WaitForChild("MapConfig"))
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local ProgressStore = require(script.Parent:WaitForChild("ProgressStore"))
 local Gates = require(script.Parent:WaitForChild("Gates"))
+local RebirthStore = require(script.Parent:WaitForChild("RebirthStore"))
+local RebirthConfig = require(ReplicatedStorage:WaitForChild("Rebirth"):WaitForChild("RebirthConfig"))
+local Biomes = require(Map:WaitForChild("Biomes"))
+local ServerScriptService = game:GetService("ServerScriptService")
+local CoinService = require(ServerScriptService:WaitForChild("Coins"):WaitForChild("CoinService"))
+local resetWeapons = ServerScriptService:WaitForChild("Weapons"):WaitForChild("WeaponServer"):WaitForChild("ResetWeapons")
 local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetCombat"))
 
 local seed = if Config.Seed ~= 0 then Config.Seed else Random.new():NextInteger(1, 1000000)
@@ -179,7 +185,7 @@ local function checkProgress(player)
 		return
 	end
 	local deadline = os.clock() + 10
-	while player.Parent and not player:GetAttribute("WeaponsLoaded") and os.clock() < deadline do
+	while player.Parent and not (player:GetAttribute("WeaponsLoaded") and RebirthStore.count(player)) and os.clock() < deadline do
 		task.wait(0.1)
 	end
 	if not player:GetAttribute("WeaponsLoaded") then
@@ -193,6 +199,11 @@ local function checkProgress(player)
 	local limit = Variants.reach(best)
 	if ProgressStore.furthest(player) // segment > limit then
 		ProgressStore.setBack(player, limit * segment + 30)
+	end
+	-- World 2 needs a rebirth, even for those who flew there before rebirths existed
+	local rebirths = RebirthStore.count(player)
+	if rebirths and rebirths < RebirthConfig.SpaceRebirths and ProgressStore.furthest(player) // segment >= #Biomes.Order then
+		ProgressStore.setBack(player, (#Biomes.Order - 1) * segment + 30)
 	end
 	player:SetAttribute("ProgressChecked", true)
 end
@@ -256,6 +267,9 @@ teleport.OnServerEvent:Connect(function(player, segment)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if segment >= #Biomes.Order and (RebirthStore.count(player) or 0) < RebirthConfig.SpaceRebirths then
+		return
+	end
 	if not furthest or segment > furthest // length or not root or not humanoid or humanoid.Health <= 0 or placed[player] ~= character then
 		return
 	end
@@ -350,9 +364,71 @@ launch.OnServerEvent:Connect(function(player, segment)
 	teleporting[player] = nil
 end)
 
+-- Rebirth: pay, lose coins, weapons and map progress, then die and respawn in Meadow.
+-- Upgrades, abilities and pets are left alone.
+local rebirth = Instance.new("RemoteFunction")
+rebirth.Name = "RebirthRequest"
+rebirth.Parent = ReplicatedStorage
+
+local function respawnReborn(player)
+	task.wait(0.6) -- time for the menu to close and let go of the character
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root then
+			root.Anchored = false
+		end
+		humanoid.Health = 0
+	end
+	while player.Parent and player.Character == character do
+		task.wait(0.1)
+	end
+	player:SetAttribute("Rebirthing", nil)
+	teleporting[player] = nil
+end
+
+rebirth.OnServerInvoke = function(player)
+	local count = RebirthStore.count(player)
+	if not count or not player:GetAttribute("WeaponsLoaded") or not ProgressStore.furthest(player) then
+		return false, "Still loading, try again"
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if teleporting[player] or not humanoid or humanoid.Health <= 0 or placed[player] ~= character then
+		return false, "Try again in a moment"
+	end
+	local price = RebirthConfig.cost(count)
+	if (player:GetAttribute("Coins") or 0) < price then
+		return false, "Not enough coins"
+	end
+
+	teleporting[player] = true -- no teleports or launches meanwhile
+	player:SetAttribute("Rebirthing", true)
+	local taken = CoinService.takeAll(player, price)
+	if not taken or not RebirthStore.add(player) then
+		if taken then
+			CoinService.add(player, taken)
+		end
+		player:SetAttribute("Rebirthing", nil)
+		teleporting[player] = nil
+		return false, "Could not save, try again"
+	end
+
+	placed[player] = nil -- stop recording this character's position as progress
+	CoinService.clearDrops(player)
+	resetWeapons:Invoke(player)
+	ProgressStore.setBack(player, 0)
+	Gates.forget(player)
+	player:SetAttribute("TeleportedAt", workspace:GetServerTimeNow())
+	task.spawn(respawnReborn, player)
+	return true
+end
+
 local function onPlayer(player)
 	player.RespawnLocation = spawnLocation
 	task.spawn(ProgressStore.load, player)
+	task.spawn(RebirthStore.load, player)
 	player.CharacterAdded:Connect(function(character)
 		sendToSaved(player, character)
 	end)
@@ -386,7 +462,7 @@ while true do
 			end
 			player:SetAttribute("Distance", math.max(math.floor(root.Position.Z), 0))
 			player:SetAttribute("Biome", MapGenerator.biomeName(seed, root.Position.Z))
-			if placed[player] == player.Character then
+			if placed[player] == player.Character and not player:GetAttribute("Rebirthing") then
 				ProgressStore.reach(player, root.Position.Z)
 			end
 		end

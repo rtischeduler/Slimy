@@ -1,3 +1,4 @@
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -64,7 +65,7 @@ end
 
 local shake = 0
 local function rumble(amount)
-	shake = math.min(shake + amount, 0.45)
+	shake = if GameSettings.get("vfx") then math.min(shake + amount, 0.45) else 0
 end
 
 RunService:BindToRenderStep("BiomeShake", Enum.RenderPriority.Camera.Value + 2, function(dt)
@@ -81,7 +82,7 @@ end)
 local sparks = {}
 
 local function spark(position, velocity, radius, life, color, gravity, material)
-	if #sparks >= 170 then
+	if #sparks >= 170 or not GameSettings.get("vfx") then
 		return
 	end
 	local list = {}
@@ -432,6 +433,10 @@ local function volcanoes(segment)
 end
 
 local function ambience(biome, segment)
+	if not GameSettings.get("vfx") then
+		-- the volcanoes throw real lava, so they stay
+		return if biome == "Volcano" then { volcanoes(segment) } else {}
+	end
 	if biome == "Meadow" then
 		return { fliers(12, { colors = { rgb(255, 150, 190), rgb(255, 214, 60), rgb(120, 190, 255), rgb(255, 255, 255) }, body = rgb(60, 44, 70), size = 1, span = 0.8, sweep = 0.3, near = 4, far = 16, low = 2, high = 6, speed = 6, bob = 0.8, flap = 17, angle = 1 }) }
 	elseif biome == "Beach" then
@@ -715,6 +720,12 @@ task.spawn(function()
 end)
 
 local bubbling = nil
+
+GameSettings.Changed:Connect(function(key)
+	if key == "vfx" then
+		current = nil -- rebuild this biome's scenery
+	end
+end)
 
 RunService.RenderStepped:Connect(function(dt)
 	local camera = workspace.CurrentCamera

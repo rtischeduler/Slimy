@@ -1,3 +1,4 @@
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -70,6 +71,9 @@ local function model()
 end
 
 local function popup(position, value)
+	if not GameSettings.get("indicators") then
+		return
+	end
 	local anchor = plain(Vector3.one * 0.2, RED)
 	anchor.Transparency = 1
 	anchor.Position = position
@@ -99,6 +103,11 @@ end
 local function burst(character, value)
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	if not root then
+		return
+	end
+	if not GameSettings.get("vfx") then
+		popup(root.Position + UP * 3, value)
+		Sfx.play("CoinBalance")
 		return
 	end
 	local glow = Instance.new("Highlight")

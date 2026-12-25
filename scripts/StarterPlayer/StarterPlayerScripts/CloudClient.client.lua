@@ -1,3 +1,4 @@
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
 local AssetService = game:GetService("AssetService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -239,4 +240,9 @@ update()
 for _, part in parts do
 	part.Parent = folder
 end
+local function show()
+	folder.Parent = if GameSettings.get("vfx") then workspace else nil
+end
+GameSettings.Changed:Connect(show)
+show()
 RunService.RenderStepped:Connect(update)

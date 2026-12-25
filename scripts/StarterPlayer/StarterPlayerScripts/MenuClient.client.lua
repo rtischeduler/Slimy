@@ -9,6 +9,10 @@ local Motion = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("Motion
 local BiomePalette = require(ReplicatedStorage.UI:WaitForChild("BiomePalette"))
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 
+local RebirthConfig = require(ReplicatedStorage:WaitForChild("Rebirth"):WaitForChild("RebirthConfig"))
+
+local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
+
 local rgb = Color3.fromRGB
 local WHITE = rgb(255, 255, 255)
 local INK = PolyArt.Ink
@@ -343,7 +347,11 @@ function builders.Teleport(body)
 		for _, world in worlds do
 			local open = reached > world.segment
 			world.button.BackgroundColor3 = if open then world.color else grey
-			world.label.Text = if open then world.name else world.name .. " (locked)"
+			local needsRebirth = world.segment > 0 and (player:GetAttribute("Rebirths") or 0) < RebirthConfig.SpaceRebirths
+			world.label.Text = if needsRebirth then "World 2: 1 rebirth" elseif open then world.name else world.name .. " (locked)"
+			if needsRebirth then
+				world.button.BackgroundColor3 = grey
+			end
 		end
 		for index, cell in cells do
 			local unlocked = index <= reached
@@ -355,6 +363,7 @@ function builders.Teleport(body)
 	end
 
 	player:GetAttributeChangedSignal("Furthest"):Connect(refresh)
+	player:GetAttributeChangedSignal("Rebirths"):Connect(refresh)
 	refresh()
 
 	task.spawn(function()
@@ -372,11 +381,233 @@ function builders.Teleport(body)
 	end)
 end
 
+local close -- set once `show` exists
+
+local function commas(value)
+	local result = tostring(math.floor(value))
+	local changed
+	repeat
+		result, changed = string.gsub(result, "^(%d+)(%d%d%d)", "%1,%2")
+	until changed == 0
+	return result
+end
+
+function builders.Rebirth(body)
+	local icon = PolyArt.image(PolyArt.icon("Rebirth", 96))
+	art("ImageLabel", body, icon, rgb(255, 120, 190), {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(260, 52),
+		Size = UDim2.fromOffset(96, 96),
+	})
+	local total = text(body, "", UDim2.fromOffset(480, 30), UDim2.fromOffset(260, 118), 28)
+	local coin = PolyArt.image(PolyArt.icon("Coin", 48))
+	art("ImageLabel", body, coin, rgb(255, 206, 62), {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(178, 157),
+		Size = UDim2.fromOffset(34, 34),
+	})
+	local cost = text(body, "", UDim2.fromOffset(200, 30), UDim2.fromOffset(282, 157), 26, CREAM)
+	text(body, "Resets coins, weapons, worlds and biomes", UDim2.fromOffset(480, 24), UDim2.fromOffset(260, 195), 19)
+	text(body, "Keeps upgrades, abilities and pets", UDim2.fromOffset(480, 24), UDim2.fromOffset(260, 219), 19)
+	local note = text(body, "", UDim2.fromOffset(480, 22), UDim2.fromOffset(260, 244), 17, CREAM)
+
+	local green = rgb(100, 204, 96)
+	local image = panelImage(180, 48, green, 14, 31)
+	local button = art("ImageButton", body, image, green, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromOffset(260, 262),
+		Size = UDim2.fromOffset(180, 48),
+		AutoButtonColor = false,
+	})
+	local label = text(button, "Rebirth", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 24)
+
+	local busy = false
+	local problem = nil
+	local function refresh()
+		local count = player:GetAttribute("Rebirths")
+		local price = RebirthConfig.cost(count or 0)
+		local coins = player:GetAttribute("Coins") or 0
+		total.Text = if count then `Rebirths: {count}` else "Loading..."
+		cost.Text = `{commas(price)} coins`
+		note.Text = problem
+			or if (count or 0) < RebirthConfig.SpaceRebirths
+				then "Your first rebirth unlocks World 2"
+				else "World 2 is unlocked for you"
+		local ready = count ~= nil and coins >= price and not busy
+		label.Text = if busy then "Rebirthing..." elseif count and coins < price then "Need more coins" else "Rebirth"
+		label.TextSize = if label.Text == "Rebirth" then 24 else 18
+		if image then
+			button.ImageTransparency = if ready then 0 else 0.45
+		else
+			button.BackgroundTransparency = if ready then 0 else 0.45
+		end
+	end
+	for _, attribute in { "Rebirths", "Coins" } do
+		player:GetAttributeChangedSignal(attribute):Connect(function()
+			problem = nil
+			refresh()
+		end)
+	end
+	refresh()
+
+	button.Activated:Connect(function()
+		local count = player:GetAttribute("Rebirths")
+		if busy or not count or (player:GetAttribute("Coins") or 0) < RebirthConfig.cost(count) then
+			return
+		end
+		busy, problem = true, nil
+		refresh()
+		local remote = ReplicatedStorage:FindFirstChild("RebirthRequest")
+		local ran, done, reason = false, false, nil
+		if remote then
+			ran, done, reason = pcall(remote.InvokeServer, remote)
+		end
+		busy = false
+		if ran and done then
+			close("Rebirth") -- the death screen takes it from here
+		else
+			problem = if ran then reason else "Rebirth is unavailable right now"
+		end
+		refresh()
+	end)
+end
+
+function builders.Settings(body)
+	local ON, OFF = rgb(96, 196, 92), rgb(140, 130, 150)
+	local function name(value, row)
+		local label = text(body, value, UDim2.fromOffset(180, 30), UDim2.fromOffset(110, 18 + row * 44), 22)
+		label.TextXAlignment = Enum.TextXAlignment.Left
+	end
+	local function round(instance, radius)
+		make("UICorner", instance, { CornerRadius = UDim.new(0, radius) })
+		make("UIStroke", instance, { Color = INK, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+		return instance
+	end
+	local refreshers = {}
+	local dragging = nil
+
+	for row, info in { { "Master volume", "master" }, { "Music volume", "music" }, { "SFX volume", "sfx" } } do
+		local title, key = info[1], info[2]
+		name(title, row - 1)
+		local y = 18 + (row - 1) * 44
+		-- taller than the bar it shows, so a finger can grab it
+		local hit = make("TextButton", body, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromOffset(220, y),
+			Size = UDim2.fromOffset(220, 36),
+			BackgroundTransparency = 1,
+			Text = "",
+		})
+		hit:SetAttribute("Still", true)
+		hit:SetAttribute("Silent", true)
+		local track = round(make("Frame", hit, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromScale(0, 0.5),
+			Size = UDim2.new(1, 0, 0, 14),
+			BackgroundColor3 = rgb(84, 70, 110),
+			BorderSizePixel = 0,
+		}), 7)
+		local fill = make("Frame", track, { BackgroundColor3 = ON, BorderSizePixel = 0 })
+		make("UICorner", fill, { CornerRadius = UDim.new(0, 7) })
+		local knob = round(make("Frame", track, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(24, 24),
+			BackgroundColor3 = WHITE,
+			BorderSizePixel = 0,
+		}), 12)
+		local percent = text(body, "", UDim2.fromOffset(64, 28), UDim2.fromOffset(484, y), 20, CREAM)
+		local function drag(x)
+			local amount = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+			GameSettings.set(key, math.floor(amount * 20 + 0.5) / 20)
+		end
+		hit.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = drag
+				drag(input.Position.X)
+			end
+		end)
+		table.insert(refreshers, function()
+			local value = GameSettings.get(key)
+			fill.Size = UDim2.fromScale(value, 1)
+			knob.Position = UDim2.fromScale(value, 0.5)
+			percent.Text = `{math.floor(value * 100 + 0.5)}%`
+		end)
+	end
+
+	for row, info in { { "Visual effects", "vfx" }, { "Indicators", "indicators" }, { "Hit flash", "flash" } } do
+		local title, key = info[1], info[2]
+		name(title, row + 2)
+		local button = round(make("TextButton", body, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromOffset(220, 18 + (row + 2) * 44),
+			Size = UDim2.fromOffset(96, 34),
+			BorderSizePixel = 0,
+			Text = "",
+		}), 12)
+		local label = text(button, "", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 20)
+		button.Activated:Connect(function()
+			GameSettings.set(key, not GameSettings.get(key))
+		end)
+		table.insert(refreshers, function()
+			local on = GameSettings.get(key)
+			button.BackgroundColor3 = if on then ON else OFF
+			label.Text = if on then "On" else "Off"
+		end)
+	end
+
+	name("Flash color", 6)
+	for index, color in GameSettings.FlashColors do
+		local swatch = round(make("TextButton", body, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromOffset(220 + (index - 1) * 46, 18 + 6 * 44),
+			Size = UDim2.fromOffset(34, 34),
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			Text = "",
+		}), 10)
+		local mark = make("Frame", swatch, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(12, 12),
+			BackgroundColor3 = INK,
+			BorderSizePixel = 0,
+		})
+		make("UICorner", mark, { CornerRadius = UDim.new(1, 0) })
+		swatch.Activated:Connect(function()
+			GameSettings.set("flashColor", index)
+		end)
+		table.insert(refreshers, function()
+			mark.Visible = GameSettings.get("flashColor") == index
+		end)
+	end
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			dragging(input.Position.X)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = nil
+		end
+	end)
+
+	local function refresh()
+		for _, update in refreshers do
+			update()
+		end
+	end
+	GameSettings.Changed:Connect(refresh)
+	refresh()
+end
+
 local menus = {
 	{ name = "Inventory", key = Enum.KeyCode.B, hint = "B", color = rgb(236, 140, 62) },
 	{ name = "Trade", key = Enum.KeyCode.T, hint = "T", color = rgb(84, 170, 240) },
 	{ name = "Shop", key = Enum.KeyCode.G, hint = "G", color = rgb(96, 196, 92) },
 	{ name = "Teleport", key = Enum.KeyCode.Y, hint = "Y", color = rgb(150, 110, 230), right = true },
+	{ name = "Rebirth", key = Enum.KeyCode.R, hint = "R", color = rgb(255, 120, 190), right = true, wide = true },
+	{ name = "Settings", key = Enum.KeyCode.P, color = rgb(196, 208, 224), top = true },
 }
 local sideButtons = {}
 
@@ -394,7 +625,7 @@ local HOME = UDim2.fromScale(0.5, 0.52)
 local BELOW = UDim2.fromScale(0.5, 1.6)
 local LEFT = UDim2.fromScale(-0.6, 0.52)
 local RIGHT = UDim2.fromScale(1.6, 0.52)
-local ORDER = { Inventory = 1, Trade = 2, Shop = 3, Teleport = 4 }
+local ORDER = { Inventory = 1, Trade = 2, Shop = 3, Teleport = 4, Rebirth = 5, Settings = 6 }
 
 local function slide(window, goal, direction, hide)
 	local tween = TweenService:Create(window, TweenInfo.new(0.45, Enum.EasingStyle.Back, direction), { Position = goal })
@@ -450,27 +681,52 @@ local bar = make("Frame", gui, {
 local barScale = make("UIScale", bar, {})
 make("UIListLayout", bar, { Padding = UDim.new(0, 18), SortOrder = Enum.SortOrder.LayoutOrder })
 
+local halfImage = panelImage(85, 85, BASE, 20, 5)
+local wideImage = panelImage(180, 64, BASE, 16, 53)
+
+-- wrapped in a frame: scripts treat image buttons directly in this gui as open windows
+local corner = make("Frame", gui, { Name = "SettingsAnchor", BackgroundTransparency = 1, Size = UDim2.fromOffset(52, 52) })
+
 for order, menu in menus do
-	local button = art("ImageButton", bar, buttonImage, BASE, {
+	local width, height = 88, 88
+	if menu.wide then
+		width, height = 180, 64
+	elseif menu.right then
+		width, height = 85, 85
+	end
+	local picture = if menu.wide then wideImage elseif menu.right then halfImage else buttonImage
+	local button = art("ImageButton", if menu.top then corner else bar, picture, BASE, {
 		Name = menu.name,
 		LayoutOrder = order,
-		Size = UDim2.fromOffset(88, 88),
+		Size = UDim2.fromOffset(width, height),
 		AutoButtonColor = false,
 	})
 	local icon = PolyArt.image(PolyArt.icon(if menu.name == "Inventory" then "Bag" else menu.name, 64))
 	if icon then
 		art("ImageLabel", button, icon, WHITE, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.44),
-			Size = UDim2.fromOffset(60, 60),
+			Position = if menu.wide then UDim2.new(0, 34, 0.5, 0) else UDim2.fromScale(0.5, 0.44),
+			Size = if menu.wide then UDim2.fromOffset(50, 50) else UDim2.fromOffset(60, 60),
 		})
 	end
-	text(button, menu.name, UDim2.fromOffset(96, 24), UDim2.new(0.5, 0, 1, -8), 19)
+	if menu.top then
+		-- small, icon only, and it follows the size of its anchor
+		button.Size = UDim2.fromScale(1, 1)
+		local gear = button:FindFirstChildOfClass("ImageLabel")
+		if gear then
+			gear.Position = UDim2.fromScale(0.5, 0.5)
+			gear.Size = UDim2.fromScale(0.72, 0.72)
+		end
+	elseif menu.wide then
+		text(button, menu.name, UDim2.fromOffset(116, 30), UDim2.new(0, 114, 0.5, 0), 26)
+	else
+		text(button, menu.name, UDim2.fromOffset(if menu.right then 85 else 96, 24), UDim2.new(0.5, 0, 1, -8), if menu.right then 17 else 19)
+	end
 	if menu.right then
 		table.insert(sideButtons, button)
 	end
-	if UserInputService.KeyboardEnabled then
-		text(button, menu.hint, UDim2.fromOffset(20, 20), UDim2.fromOffset(16, 14), 14, CREAM)
+	if UserInputService.KeyboardEnabled and menu.hint then
+		text(button, menu.hint, UDim2.fromOffset(20, 20), UDim2.fromOffset(if menu.wide then 164 else 16, 14), 14, CREAM)
 	end
 
 	local hover = make("UIScale", button, { Name = "Hover" })
@@ -517,16 +773,16 @@ for order, menu in menus do
 	theme("header", header)
 	text(header, menu.name, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 36)
 
-	local close = art("ImageButton", window, closeImage, rgb(240, 74, 84), {
+	local exit = art("ImageButton", window, closeImage, rgb(240, 74, 84), {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(1, -16, 0, 16),
 		Size = UDim2.fromOffset(52, 52),
 		AutoButtonColor = false,
 		ZIndex = 3,
 	})
-	text(close, "X", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 28)
-	close:SetAttribute("Silent", true)
-	close.Activated:Connect(function()
+	text(exit, "X", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 28)
+	exit:SetAttribute("Silent", true)
+	exit.Activated:Connect(function()
 		show(menu.name)
 	end)
 
@@ -546,9 +802,14 @@ local counter = make("Frame", gui, {
 	Size = UDim2.fromOffset(180, 56),
 })
 local counterScale = make("UIScale", counter, {})
+-- Shift Lock (left) and Teleport (right) share the row under the coins; Rebirth spans the next one
 for _, button in sideButtons do
-	button.AnchorPoint = Vector2.new(1, 0)
-	button.Position = UDim2.new(1, 0, 1, 114)
+	if button.Name == "Rebirth" then
+		button.Position = UDim2.new(0, 0, 1, 105)
+	else
+		button.AnchorPoint = Vector2.new(1, 0)
+		button.Position = UDim2.new(1, 0, 1, 10)
+	end
 	button.Parent = counter
 end
 local panel = theme("button", art("ImageLabel", counter, panelImage(180, 56, BASE, 16, 53), BASE, {
@@ -566,6 +827,30 @@ art("ImageLabel", panel, coinImage, rgb(255, 206, 62), {
 	Size = UDim2.fromOffset(44, 44),
 })
 text(panel, "0", UDim2.fromOffset(116, 30), UDim2.new(0, 114, 0.5, 0), 26).Name = "Amount"
+
+-- rebirth count, sitting just above the coins and the same width
+local tally = theme("button", art("ImageLabel", counter, panelImage(180, 44, BASE, 14, 59), BASE, {
+	Name = "RebirthCounter",
+	Position = UDim2.fromOffset(0, -52),
+	Size = UDim2.fromOffset(180, 44),
+}))
+art("ImageLabel", tally, PolyArt.image(PolyArt.icon("Rebirth", 36)), rgb(255, 120, 190), {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0, 30, 0.5, 0),
+	Size = UDim2.fromOffset(36, 36),
+})
+local tallyText = text(tally, "0", UDim2.fromOffset(116, 28), UDim2.new(0, 114, 0.5, 0), 24)
+local function count()
+	tallyText.Text = tostring(player:GetAttribute("Rebirths") or 0)
+end
+player:GetAttributeChangedSignal("Rebirths"):Connect(count)
+count()
+
+close = function(name)
+	if opened == name then
+		show(name)
+	end
+end
 
 choose = function(segment)
 	if opened ~= "Teleport" then
@@ -641,6 +926,20 @@ local function recolor(biome, instant)
 		end
 	end
 end
+
+task.spawn(function()
+	local holder = player.PlayerGui:WaitForChild("BiomeProgress"):WaitForChild("Holder")
+	local function follow()
+		local size = math.clamp(holder.AbsoluteSize.Y, 34, 56)
+		local spot = holder.AbsolutePosition - gui.AbsolutePosition
+		corner.Size = UDim2.fromOffset(size, size)
+		corner.Position = UDim2.fromOffset(spot.X + holder.AbsoluteSize.X + 8, spot.Y + (holder.AbsoluteSize.Y - size) / 2)
+	end
+	holder:GetPropertyChangedSignal("AbsolutePosition"):Connect(follow)
+	holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(follow)
+	gui:GetPropertyChangedSignal("AbsolutePosition"):Connect(follow)
+	follow()
+end)
 
 while not ReplicatedStorage:GetAttribute("MapSeed") do
 	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
