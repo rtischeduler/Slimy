@@ -132,7 +132,7 @@ local function roots()
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		if root and humanoid and humanoid.Health > 0 then
+		if root and humanoid and humanoid.Health > 0 and not player:GetAttribute("Flying") then
 			table.insert(list, { player = player, root = root, humanoid = humanoid })
 		end
 	end
@@ -223,7 +223,7 @@ local function spawnSlime(index, record, avoid)
 			continue
 		end
 
-		local biome = MapGenerator.biomeName(seed, z)
+		local biome = Biomes.base(MapGenerator.biomeName(seed, z))
 		local choice = rng:NextInteger(1, #SlimeKinds[biome])
 		local size = Variants.pick(segmentAt(z), rng:NextNumber())
 		local slime = makeSlime(biome, choice, size, rng:NextInteger(1, #Variants.Shades), position, record)
@@ -322,7 +322,7 @@ local function ambush(entry, record, now)
 	if not landing then
 		return
 	end
-	local biome = MapGenerator.biomeName(seed, landing.Z)
+	local biome = Biomes.base(MapGenerator.biomeName(seed, landing.Z))
 	local choice = rng:NextInteger(1, #SlimeKinds[biome])
 	local size = Variants.pick(segmentAt(landing.Z), rng:NextNumber())
 	local slime = makeSlime(biome, choice, size, rng:NextInteger(1, #Variants.Shades), source, record)
@@ -1023,7 +1023,7 @@ local function spawnBoss(segment, record, now)
 		return nil
 	end
 	local stats = Variants.boss(segment)
-	local biome = MapGenerator.biomeName(seed, z)
+	local biome = Biomes.base(MapGenerator.biomeName(seed, z))
 	local scale = SlimeKinds[biome][1].scale * SIZE * stats.scale
 
 	local config = Instance.new("Configuration")

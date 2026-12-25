@@ -53,7 +53,7 @@ local function mix(seed, value)
 end
 
 local function segmentName(seed, segment)
-	return Biomes.Order[math.max(segment, 0) % #Biomes.Order + 1]
+	return Biomes.segmentName(segment)
 end
 
 function MapGenerator.biomeName(seed, z)
@@ -86,10 +86,10 @@ local function weights(seed, z)
 	local segment = math.floor(z / length)
 	local into = z - segment * length
 	local here = Biomes[segmentName(seed, segment)]
-	if segment > 0 and into < BLEND then
+	if segment > 0 and segment < #Biomes.Order and into < BLEND then
 		return Biomes[segmentName(seed, segment - 1)], here, smooth(0.5 + into / BLEND * 0.5)
 	end
-	if length - into < BLEND then
+	if segment + 1 < #Biomes.Order and length - into < BLEND then
 		return here, Biomes[segmentName(seed, segment + 1)], smooth((BLEND - (length - into)) / BLEND * 0.5)
 	end
 	return here, here, 0
@@ -99,7 +99,7 @@ MapGenerator.weights = weights
 
 function MapGenerator.surface(seed, z)
 	local first, second, t = weights(seed, z)
-	return gradient(first.water, second.water, t), gradient(first.ground[2], second.ground[2], t)
+	return gradient(first.water, second.water, t), gradient(first.seabed or first.ground[2], second.seabed or second.ground[2], t)
 end
 
 local function sampler(seed)
@@ -420,8 +420,11 @@ function MapGenerator.generate(seed, index)
 	local half = Config.HalfWidth
 	local rows = Config.Rows
 	local sides = Config.SideColumns
-	local heightAt = sampler(seed)
+	local sample = sampler(seed)
 	local startZ = index * length
+	local function heightAt(x, z)
+		return sample(x, math.clamp(z, startZ, startZ + length - 0.01))
+	end
 	local step = length / rows
 
 	local grid = {}
@@ -500,6 +503,60 @@ function MapGenerator.generate(seed, index)
 				addGround(b, c, d, onPath)
 			end
 		end
+	end
+
+	-- where a world stops, the land rolls down into its own sea (drawn by the client only)
+	local apron = nil
+	local per = Config.ChunksPerBiome
+	local segment = index // per
+	local first = index % per == 0 and segment >= #Biomes.Order
+	local last = index % per == per - 1 and segment + 1 >= #Biomes.Order
+	if first or last then
+		local direction = if last then 1 else -1
+		local edge = if last then startZ + length else startZ
+		local own = Biomes[segmentName(seed, segment)]
+		local noise = Random.new(mix(seed, index + 5000))
+		local STEPS_OUT, REACH = 8, 112
+		local rows_ = { grid[if last then rows else 0] }
+		for r = 1, STEPS_OUT do
+			local line = {}
+			local fall = smooth(r / STEPS_OUT)
+			for i, point in rows_[1] do
+				local z = edge + direction * (r * REACH / STEPS_OUT + noise:NextNumber(-4, 4))
+				local y = lerp(point.Y, Config.SeaFloor - 2, fall) + noise:NextNumber(-1, 1) * (1 - fall)
+				line[i] = Vector3.new(point.X, y, z)
+			end
+			rows_[r + 1] = line
+		end
+		local triangles = {}
+		local function face(a, b, c)
+			local normal = (b - a):Cross(c - a)
+			if normal.Y < 0 then
+				b, c = c, b
+				normal = -normal
+			end
+			local height = (a.Y + b.Y + c.Y) / 3
+			local shade = noise:NextInteger(1, 2)
+			local color = if height < 2.2
+				then own.shore[shade]
+				elseif height > 27 or normal.Unit.Y < 0.68 then own.rock[shade]
+				else own.ground[shade]
+			table.insert(triangles, { a, b, c, color })
+		end
+		for r = 1, STEPS_OUT do
+			local near, far = rows_[r], rows_[r + 1]
+			for i = 1, #near - 1 do
+				face(near[i], near[i + 1], far[i + 1])
+				face(near[i], far[i + 1], far[i])
+			end
+		end
+		apron = {
+			triangles = triangles,
+			edge = edge,
+			direction = direction,
+			water = own.water,
+			bed = own.seabed or own.ground[2],
+		}
 	end
 
 	local decor = {}
@@ -595,6 +652,7 @@ function MapGenerator.generate(seed, index)
 
 	return {
 		terrain = terrain,
+		apron = apron,
 		decor = decor,
 		marks = marks,
 		colliders = colliders,

@@ -2,7 +2,7 @@ local rgb = Color3.fromRGB
 
 local trunk = rgb(140, 90, 52)
 
-return {
+local Biomes = {
 	Order = { "Meadow", "Beach", "Forest", "Peaks", "Autumn", "Snowfield", "Desert", "Swamp", "CherryBlossom", "Volcano", "CrystalCaves", "MushroomGrove", "CandyLand" },
 
 	Meadow = {
@@ -247,3 +247,81 @@ return {
 		},
 	},
 }
+
+-- World 2: one planet per biome. `base` supplies the slimes and music.
+local specs = {
+	-- name, title, ground, rock, accent, glow, prop, second prop
+	{ "Verdara", "Verdara", rgb(70, 200, 150), rgb(40, 110, 110), rgb(160, 255, 120), rgb(255, 120, 210), "GiantMushroom", "Crystal" },
+	{ "Aquaris", "Aquaris", rgb(70, 160, 220), rgb(36, 80, 150), rgb(130, 240, 255), rgb(255, 255, 255), "Crystal", "Rock" },
+	{ "Junglon", "Junglon", rgb(52, 140, 90), rgb(60, 62, 100), rgb(120, 255, 170), rgb(200, 110, 255), "GiantMushroom", "Stalagmite" },
+	{ "Lunaris", "Lunaris", rgb(176, 180, 196), rgb(110, 114, 134), rgb(230, 234, 255), rgb(140, 200, 255), "Rock", "Stalagmite" },
+	{ "Rustara", "Rustara", rgb(206, 96, 58), rgb(132, 56, 46), rgb(255, 160, 90), rgb(255, 220, 140), "Rock", "Stalagmite" },
+	{ "Glacion", "Glacion", rgb(200, 232, 255), rgb(100, 150, 206), rgb(150, 226, 255), rgb(206, 244, 255), "Crystal", "Stalagmite" },
+	{ "Saturnia", "Saturnia", rgb(224, 190, 120), rgb(160, 122, 90), rgb(255, 232, 170), rgb(190, 160, 255), "Stalagmite", "Rock" },
+	{ "Toxis", "Toxis", rgb(120, 170, 50), rgb(70, 74, 60), rgb(190, 255, 60), rgb(160, 92, 214), "GiantMushroom", "DeadTree" },
+	{ "Rosalia", "Rosalia", rgb(230, 140, 196), rgb(130, 90, 150), rgb(255, 170, 220), rgb(255, 240, 250), "Crystal", "Rock" },
+	{ "Pyron", "Pyron", rgb(96, 52, 56), rgb(52, 34, 44), rgb(255, 122, 32), rgb(255, 206, 64), "Cone", "Stalagmite" },
+	{ "Prisma", "Prisma", rgb(92, 76, 160), rgb(52, 44, 100), rgb(120, 244, 232), rgb(255, 130, 220), "Crystal", "Stalagmite" },
+	{ "Sporus", "Sporus", rgb(128, 80, 140), rgb(74, 58, 100), rgb(255, 120, 140), rgb(100, 224, 190), "GiantMushroom", "Rock" },
+	{ "Nebulon", "Nebulon", rgb(70, 52, 130), rgb(36, 30, 74), rgb(255, 110, 200), rgb(110, 210, 255), "Crystal", "GiantMushroom" },
+}
+
+Biomes.Planets = {}
+Biomes.PlanetInfo = {}
+for index, spec in specs do
+	local name, title, ground, rock, accent, glow, first, second = table.unpack(spec)
+	local dark = ground:Lerp(Color3.new(0, 0, 0), 0.14)
+	local function colors(kind)
+		if kind == "GiantMushroom" then
+			return { rgb(226, 220, 240), accent, glow, rock }
+		elseif kind == "Cone" then
+			return { rock, accent, glow }
+		elseif kind == "DeadTree" then
+			return { rock }
+		end
+		return { accent, glow, rock }
+	end
+	Biomes.Planets[index] = name
+	Biomes.PlanetInfo[name] = { title = title, base = Biomes.Order[index], main = ground, accent = accent, glow = glow }
+	Biomes[name] = {
+		left = -12,
+		right = -12,
+		hills = 9,
+		rim = 10,
+		ground = { ground, dark },
+		shore = { dark, rock },
+		path = { ground:Lerp(Color3.new(1, 1, 1), 0.3), ground:Lerp(Color3.new(1, 1, 1), 0.2) },
+		rock = { rock, rock:Lerp(Color3.new(0, 0, 0), 0.2) },
+		peak = accent,
+		water = rgb(16, 10, 40), -- the void of space
+		seabed = rgb(8, 6, 22),
+		cloud = { accent, rock },
+		decor = {
+			{ kind = first, count = 14, colors = colors(first) },
+			{ kind = second, count = 12, colors = colors(second) },
+			{ kind = "Rock", count = 10, colors = { rock, ground } },
+		},
+	}
+end
+
+-- segments count from the start: every biome, then every planet
+function Biomes.segmentName(segment)
+	local count = #Biomes.Order
+	segment = math.max(segment, 0)
+	if segment < count then
+		return Biomes.Order[segment + 1]
+	end
+	return Biomes.Planets[(segment - count) % #Biomes.Planets + 1]
+end
+
+function Biomes.base(name)
+	local info = Biomes.PlanetInfo[name]
+	return if info then info.base else name
+end
+
+-- the last biome launches to space, and every planet launches to the next
+function Biomes.isRocket(segment)
+	return segment >= #Biomes.Order - 1
+end
+
+return Biomes

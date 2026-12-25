@@ -205,22 +205,83 @@ local function greyed(canvas)
 end
 
 function builders.Teleport(body)
-	local list = make("ScrollingFrame", body, {
+	local holder = make("Frame", body, {
+		Position = UDim2.fromOffset(0, 38),
+		Size = UDim2.new(1, 0, 1, -38),
 		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Size = UDim2.fromScale(1, 1),
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = 6,
+		ClipsDescendants = true,
 	})
-	make("UIGridLayout", list, {
-		CellSize = UDim2.fromOffset(96, 98),
-		CellPadding = UDim2.fromOffset(5, 5),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-	})
-	make("UIPadding", list, { PaddingTop = UDim.new(0, 4), PaddingRight = UDim.new(0, 6) })
+	local pages, shown = {}, 1
+	for index, name in { "Biomes", "Worlds" } do
+		pages[index] = make("Frame", holder, {
+			Name = name .. "Page",
+			Position = UDim2.fromScale(index - 1, 0),
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+		})
+		local tab = make("TextButton", body, {
+			Position = UDim2.fromOffset(index * 130 + 1, 0),
+			Size = UDim2.fromOffset(122, 32),
+			BackgroundColor3 = rgb(84, 70, 110),
+			BorderSizePixel = 0,
+			Text = "",
+		})
+		make("UICorner", tab, { CornerRadius = UDim.new(0, 10) })
+		text(tab, name, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 22)
+		tab.Activated:Connect(function()
+			if shown == index then
+				return
+			end
+			shown = index
+			for order, page in pages do
+				TweenService:Create(page, TweenInfo.new(0.45, Enum.EasingStyle.Back), { Position = UDim2.fromScale(order - index, 0) }):Play()
+			end
+		end)
+	end
+
+	local function scroller(parent, top)
+		local list = make("ScrollingFrame", parent, {
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(0, top),
+			Size = UDim2.new(1, 0, 1, -top),
+			CanvasSize = UDim2.new(),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			ScrollBarThickness = 6,
+		})
+		make("UIGridLayout", list, {
+			CellSize = UDim2.fromOffset(96, 98),
+			CellPadding = UDim2.fromOffset(5, 5),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		})
+		make("UIPadding", list, { PaddingTop = UDim.new(0, 4), PaddingRight = UDim.new(0, 6) })
+		return list
+	end
+	local biomeList = scroller(pages[1], 0)
+	local planetList = scroller(pages[2], 70)
+
+	local worlds = {}
+	for index, info in { { "World 1: Earth", rgb(70, 170, 90), 0 }, { "World 2: Space", rgb(92, 70, 170), #Biomes.Order } } do
+		local button = make("TextButton", pages[2], {
+			Position = UDim2.fromOffset((index - 1) * 254 + 10, 4),
+			Size = UDim2.fromOffset(246, 58),
+			BorderSizePixel = 0,
+			Text = "",
+			BackgroundColor3 = info[2],
+		})
+		make("UICorner", button, { CornerRadius = UDim.new(0, 14) })
+		local label = text(button, info[1], UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), 22)
+		worlds[index] = { button = button, label = label, name = info[1], color = info[2], segment = info[3] }
+		button.Activated:Connect(function()
+			if (player:GetAttribute("Furthest") or 0) // SEGMENT >= info[3] and choose then
+				choose(info[3])
+			else
+				Sfx.play("Close")
+			end
+		end)
+	end
 
 	local cellImage = panelImage(96, 98, BASE, 14, 67)
 	local grey = rgb(122, 122, 128)
@@ -244,8 +305,8 @@ function builders.Teleport(body)
 	end
 
 	local function create(index)
-		local biome = Biomes.Order[(index - 1) % #Biomes.Order + 1]
-		local button = art("ImageButton", list, cellImage, grey, {
+		local biome = Biomes.segmentName(index - 1)
+		local button = art("ImageButton", if index > #Biomes.Order then planetList else biomeList, cellImage, grey, {
 			Name = biome,
 			LayoutOrder = index,
 			AutoButtonColor = false,
@@ -276,8 +337,13 @@ function builders.Teleport(body)
 
 	local function refresh()
 		local reached = (player:GetAttribute("Furthest") or 0) // SEGMENT + 1
-		for index = #cells + 1, math.max(#Biomes.Order, reached) do
+		for index = #cells + 1, #Biomes.Order + #Biomes.Planets do
 			create(index)
+		end
+		for _, world in worlds do
+			local open = reached > world.segment
+			world.button.BackgroundColor3 = if open then world.color else grey
+			world.label.Text = if open then world.name else world.name .. " (locked)"
 		end
 		for index, cell in cells do
 			local unlocked = index <= reached
@@ -292,7 +358,8 @@ function builders.Teleport(body)
 	refresh()
 
 	task.spawn(function()
-		for _, biome in Biomes.Order do
+		for index = 1, #Biomes.Order + #Biomes.Planets do
+			local biome = Biomes.segmentName(index - 1)
 			local color = PolyArt.icon(biome, 56)
 			arts[biome] = { color = color, grey = greyed(color) }
 			for _, cell in cells do

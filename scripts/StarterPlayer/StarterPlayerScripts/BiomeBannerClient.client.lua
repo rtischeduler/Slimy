@@ -171,9 +171,9 @@ while true do
 	if saved and root then
 		seen = seen or (if saved > 0 then saved // SEGMENT else -1)
 		local segment = math.floor(math.max(root.Position.Z, 0) / SEGMENT)
-		if segment > seen and segment < #Biomes.Order then
+		if segment > seen and segment < #Biomes.Order + #Biomes.Planets then
 			seen = segment
-			task.spawn(announce, Biomes.Order[segment + 1])
+			task.spawn(announce, Biomes.segmentName(segment))
 		end
 	end
 	task.wait(0.2)

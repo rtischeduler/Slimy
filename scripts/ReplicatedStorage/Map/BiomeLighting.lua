@@ -37,7 +37,7 @@ local function preset(data)
 	}
 end
 
-return {
+local presets = {
 	Meadow = preset({
 		clock = 14.2, brightness = 2.6, exposure = 0.05,
 		ambient = rgb(120, 128, 150), outdoor = rgb(150, 165, 185), sun = rgb(255, 236, 190), bounce = rgb(120, 180, 200),
@@ -117,3 +117,16 @@ return {
 		tint = rgb(255, 244, 252), saturation = 0.2, contrast = 0.04, bloom = 0.35, rays = 0.06,
 	}),
 }
+
+local Biomes = require(script.Parent.Biomes)
+for name, info in Biomes.PlanetInfo do
+	local main, accent = info.main, info.accent
+	presets[name] = preset({
+		clock = 0, brightness = 2.2, exposure = 0.25,
+		ambient = main:Lerp(rgb(150, 150, 180), 0.6), outdoor = rgb(150, 146, 190), sun = accent, bounce = info.glow,
+		density = 0.18, air = main:Lerp(rgb(30, 20, 70), 0.6), decay = rgb(14, 8, 36), glare = 0, haze = 0.6,
+		tint = rgb(240, 240, 255), saturation = 0.18, contrast = 0.1, bloom = 0.6, rays = 0,
+	})
+end
+
+return presets

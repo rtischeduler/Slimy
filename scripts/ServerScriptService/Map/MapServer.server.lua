@@ -293,6 +293,63 @@ teleport.OnServerEvent:Connect(function(player, segment)
 	teleporting[player] = nil
 end)
 
+local FLIGHT = 11.2
+local launch = Instance.new("RemoteEvent")
+launch.Name = "RocketLaunch"
+launch.Parent = ReplicatedStorage
+
+launch.OnServerEvent:Connect(function(player, segment)
+	if type(segment) ~= "number" or segment % 1 ~= 0 or segment < 0 or teleporting[player] then
+		return
+	end
+	local length = Config.ChunkLength * Config.ChunksPerBiome
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid or humanoid.Health <= 0 or placed[player] ~= character or not Gates.canLaunch(player, segment) then
+		return
+	end
+	local padZ = (segment + 1) * length - 12
+	local pad = MapGenerator.trailAt(seed, padZ)
+	if (root.Position - pad).Magnitude > 30 then
+		return
+	end
+
+	teleporting[player] = true
+	placed[player] = nil
+	player:SetAttribute("Flying", true)
+	root.Anchored = true
+	local target = MapGenerator.spawnCFrame(seed, (segment + 1) * length + 30)
+	local centre = math.floor(target.Position.Z / Config.ChunkLength)
+	held[player] = centre
+	for index = math.max(centre - 1, 0), centre + Config.ChunksAhead do
+		buildChunk(index)
+	end
+	pcall(function()
+		player:RequestStreamAroundAsync(target.Position, 5)
+	end)
+	launch:FireAllClients(player, segment, FLIGHT)
+	task.wait(FLIGHT)
+
+	if player.Character == character and root.Parent and humanoid.Health > 0 then
+		player:SetAttribute("TeleportedAt", workspace:GetServerTimeNow())
+		Gates.launched(player, segment)
+		character:PivotTo(target + Vector3.new(0, 4, 0))
+		root.Anchored = false
+		root.AssemblyLinearVelocity = Vector3.zero
+		PetCombat.reset(player)
+		placed[player] = character
+	elseif root.Parent then
+		root.Anchored = false
+	end
+	player:SetAttribute("Flying", false)
+	task.wait(2)
+	if player.Character == character then
+		held[player] = nil
+	end
+	teleporting[player] = nil
+end)
+
 local function onPlayer(player)
 	player.RespawnLocation = spawnLocation
 	task.spawn(ProgressStore.load, player)

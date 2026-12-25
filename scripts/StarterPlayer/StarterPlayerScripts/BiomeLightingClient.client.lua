@@ -48,6 +48,8 @@ local targets = {
 	SunRaysEffect = effect("SunRaysEffect"),
 }
 
+local Config = require(Map:WaitForChild("MapConfig"))
+local Biomes = require(Map:WaitForChild("Biomes"))
 local skyModule = Map:WaitForChild("SkyboxIds", 10)
 local skies = if skyModule then require(skyModule) else {}
 local sky = effect("Sky")
@@ -55,6 +57,13 @@ local sky = effect("Sky")
 local function setSky(biome)
 	local faces = skies[biome]
 	if not faces then
+		-- planets: an empty black sky full of stars
+		if Biomes.PlanetInfo[biome] then
+			for _, face in { "Bk", "Dn", "Ft", "Lf", "Rt", "Up" } do
+				sky["Skybox" .. face] = ""
+			end
+			sky.StarCount = 5000
+		end
 		return
 	end
 	sky.SkyboxOrientation = Vector3.zero
@@ -87,6 +96,12 @@ local function apply(preset, instant)
 	end
 end
 
+-- deep space, shown while the rocket is between worlds
+local SPACE = {
+	Lighting = { ClockTime = 0, ExposureCompensation = 0 },
+	Atmosphere = { Density = 0, Haze = 0, Glare = 0 },
+}
+
 local function position()
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -98,10 +113,31 @@ local function position()
 end
 
 local current = nil
+local spaceSince = nil
 
 while true do
 	local point = position()
-	if point then
+	-- the rocket looks ahead to the planet before the character gets there
+	local view = player:GetAttribute("ViewSegment")
+	if view then
+		point = Vector3.new(0, 0, (view + 0.5) * Config.ChunkLength * Config.ChunksPerBiome)
+	end
+	if player:GetAttribute("InSpace") then
+		-- the air thins out first, then the stars come through
+		if not spaceSince then
+			spaceSince = os.clock()
+			for key, goal in SPACE do
+				TweenService:Create(targets[key], TweenInfo.new(0.8), goal):Play()
+			end
+		elseif os.clock() - spaceSince > 0.4 then
+			for _, face in { "Bk", "Dn", "Ft", "Lf", "Rt", "Up" } do
+				sky["Skybox" .. face] = ""
+			end
+			sky.StarCount = 5000
+		end
+		current = nil -- repaint whole on the way out
+	elseif point then
+		spaceSince = nil
 		local biome = MapGenerator.biomeName(seed, point.Z)
 		if biome ~= current then
 			apply(BiomeLighting[biome], current == nil)

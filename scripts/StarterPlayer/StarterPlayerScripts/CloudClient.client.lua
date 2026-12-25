@@ -200,6 +200,10 @@ for index = 0, COUNT - 1 do
 	table.insert(parts, slots[index].part)
 end
 
+-- space has meteors instead: clouds that would sit over a planet are tucked under the sea
+local MapConfig = require(Map:WaitForChild("MapConfig"))
+local SPACE_START = #require(Map:WaitForChild("Biomes")).Order * MapConfig.ChunkLength * MapConfig.ChunksPerBiome
+
 local function update()
 	local camera = workspace.CurrentCamera
 	if not camera then
@@ -222,7 +226,7 @@ local function update()
 		local behind = MapGenerator.trailAt(seed, z - 4)
 		local forward = Vector3.new(ahead.X - behind.X, 0, 8).Unit
 		local bob = math.sin(now * 0.4 + slot.phase) * 1.2
-		local position = Vector3.new(center.X + slot.lane, slot.height + bob, z)
+		local position = Vector3.new(center.X + slot.lane, if z >= SPACE_START then -500 else slot.height + bob, z)
 
 		cframes[index + 1] = CFrame.lookAt(position, position - forward)
 		paint(slot, z, now)

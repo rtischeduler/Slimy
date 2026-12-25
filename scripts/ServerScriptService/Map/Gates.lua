@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapConfig"))
 local Variants = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeVariants"))
 local WeaponConfig = require(ReplicatedStorage:WaitForChild("Weapons"):WaitForChild("WeaponConfig"))
+local Biomes = require(ReplicatedStorage.Map:WaitForChild("Biomes"))
 local ProgressStore = require(script.Parent:WaitForChild("ProgressStore"))
 
 local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
@@ -51,6 +52,24 @@ function Gates.reset(player, segment)
 	end
 end
 
+-- true when this player may board the rocket at the end of `segment`
+function Gates.canLaunch(player, segment)
+	local at = open[player]
+	if not at or not Biomes.isRocket(segment) then
+		return false
+	end
+	return segment < at or (segment == at and player:GetAttribute("RocketReady") == true)
+end
+
+function Gates.launched(player, segment)
+	if open[player] == segment then
+		open[player] = segment + 1
+		player:SetAttribute("RocketReady", false)
+		player:SetAttribute("GateSegment", segment + 1)
+		player:SetAttribute("GateLimit", (segment + 2) * SEGMENT - 1)
+	end
+end
+
 function Gates.step(targets)
 	for _, entry in targets do
 		local player, root = entry.player, entry.root
@@ -62,7 +81,10 @@ function Gates.step(targets)
 		local need = Variants.gate(segment)
 		local count = kills[player] and kills[player][segment] or 0
 		local beaten = bosses[player] and bosses[player][segment] or false
-		if beaten and count >= need.kills and tierOf(player) >= need.tier then
+		local met = beaten and count >= need.kills and tierOf(player) >= need.tier
+		player:SetAttribute("RocketReady", met and Biomes.isRocket(segment))
+		-- rocket segments only advance by flying
+		if met and not Biomes.isRocket(segment) then
 			segment += 1
 			need = Variants.gate(segment)
 			count = kills[player] and kills[player][segment] or 0

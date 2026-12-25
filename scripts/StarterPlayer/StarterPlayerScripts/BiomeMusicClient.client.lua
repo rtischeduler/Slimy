@@ -33,7 +33,7 @@ local TRACKS = {
 local sounds = {}
 
 local function track(biome)
-	local id = TRACKS[biome] or DEFAULT
+	local id = TRACKS[require(ReplicatedStorage.Map.Biomes).base(biome)] or DEFAULT
 	local sound = sounds[id]
 	if not sound then
 		sound = Instance.new("Sound")

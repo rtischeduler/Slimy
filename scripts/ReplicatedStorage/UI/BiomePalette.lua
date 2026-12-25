@@ -16,4 +16,9 @@ local styles = {
 	CandyLand = { "Candy Land", rgb(255, 130, 180), rgb(255, 248, 196) },
 }
 
+local Biomes = require(game:GetService("ReplicatedStorage"):WaitForChild("Map"):WaitForChild("Biomes"))
+for name, info in Biomes.PlanetInfo do
+	styles[name] = { info.title, info.main:Lerp(rgb(30, 20, 70), 0.25), info.accent }
+end
+
 return styles

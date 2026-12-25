@@ -362,6 +362,17 @@ function icons.Fire(add)
 	gem(add, 50, 74, 15, 6, rgb(255, 226, 90))
 end
 
+local Biomes = require(game:GetService("ReplicatedStorage"):WaitForChild("Map"):WaitForChild("Biomes"))
+for name, info in Biomes.PlanetInfo do
+	icons[name] = function(add)
+		add(stroke(8, 66, 92, 34, 9), info.glow)
+		gem(add, 50, 50, 32, 10, info.main)
+		gem(add, 40, 40, 11, 7, info.accent)
+		gem(add, 62, 62, 7, 6, info.accent)
+		add(stroke(14, 70, 60, 58, 6), info.glow)
+	end
+end
+
 function PolyArt.icon(name, size, pause)
 	local canvas = PolyArt.canvas(size, size)
 	local scale = size * 0.92 / 100

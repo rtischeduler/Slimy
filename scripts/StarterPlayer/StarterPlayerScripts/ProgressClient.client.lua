@@ -14,6 +14,8 @@ local WHITE = rgb(255, 255, 255)
 local INK = PolyArt.Ink
 
 local ORDER = Biomes.Order
+local offset = 0 -- segments before the world on show
+local ready = {}
 local COUNT = #ORDER
 local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
 local WIDTH, HEIGHT = 660, 66
@@ -164,7 +166,7 @@ end
 
 local function unlock(furthest)
 	for index, slot in slots do
-		local unlocked = (index - 1) * SEGMENT <= furthest
+		local unlocked = (offset + index - 1) * SEGMENT <= furthest
 		if slot.unlocked ~= unlocked then
 			local fresh = slot.unlocked == false
 			slot.unlocked = unlocked
@@ -236,17 +238,39 @@ task.spawn(function()
 			start = os.clock()
 		end
 	end
-	for index, slot in slots do
-		if slot.image then
-			local color = PolyArt.icon(ORDER[index], ICON, pause)
-			slot.art = { color = color, grey = greyed(color) }
-			if slot.unlocked ~= nil then
-				paint(index)
+	for _, list in { Biomes.Order, Biomes.Planets } do
+		for _, name in list do
+			local color = PolyArt.icon(name, ICON, pause)
+			ready[name] = { color = color, grey = greyed(color) }
+			for index, slot in slots do
+				if slot.image and ORDER[index] == name then
+					slot.art = ready[name]
+					if slot.unlocked ~= nil then
+						paint(index)
+					end
+				end
 			end
 			pause()
 		end
 	end
 end)
+
+local function showWorld(world)
+	local list = if world == 2 then Biomes.Planets else Biomes.Order
+	if ORDER == list then
+		return
+	end
+	ORDER = list
+	offset = if world == 2 then #Biomes.Order else 0
+	if current then
+		slots[current].scale.Scale = 1
+		current = nil
+	end
+	for index, slot in slots do
+		slot.unlocked = nil
+		slot.art = ready[list[index]]
+	end
+end
 
 local heads = {}
 
@@ -280,7 +304,7 @@ local function moveHeads(furthest)
 		end
 		z = math.max(z, 0)
 		local head = headFor(other)
-		local along = (z % (COUNT * SEGMENT)) / (COUNT * SEGMENT)
+		local along = math.clamp((z - offset * SEGMENT) / (COUNT * SEGMENT), 0, 1)
 		head.Position = UDim2.fromOffset(EDGE + along * TRACK, 10)
 		-- in a biome you have not reached yet
 		local locked = math.floor(z / SEGMENT) * SEGMENT > furthest
@@ -302,9 +326,13 @@ local shown = nil
 while true do
 	local furthest = player:GetAttribute("Furthest")
 	if furthest then
+		local body = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if body then
+			showWorld(if body.Position.Z >= #Biomes.Order * SEGMENT then 2 else 1)
+		end
 		unlock(furthest)
 		moveHeads(furthest)
-		local amount = math.clamp(furthest / (COUNT * SEGMENT), 0, 1)
+		local amount = math.clamp((furthest - offset * SEGMENT) / (COUNT * SEGMENT), 0, 1)
 		if amount ~= shown then
 			shown = amount
 			TweenService:Create(fill, SMOOTH, { Size = UDim2.fromScale(amount, 1) }):Play()
@@ -312,7 +340,7 @@ while true do
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		if root then
-			select(math.floor(math.max(root.Position.Z, 0) / SEGMENT) % COUNT + 1)
+			select((math.floor(math.max(root.Position.Z, 0) / SEGMENT) - offset) % COUNT + 1)
 		end
 	end
 	task.wait(0.2)

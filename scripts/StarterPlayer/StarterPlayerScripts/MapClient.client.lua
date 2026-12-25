@@ -136,12 +136,37 @@ local function build(model)
 	local ground = {}
 	local ok, message = pcall(function()
 		add(triangles, ground)
+		local apron = data.apron
+		if apron then
+			add(apron.triangles, ground)
+			-- carry the sea on past the edge so it never ends in a straight line nearby
+			for _, layer in { { 2, Config.SeaFloor - 1.5, apron.bed, 0 }, { 1, -0.5, apron.water, 0.3 } } do
+				local sea = Instance.new("Part")
+				sea.Anchored = true
+				sea.CanCollide = false
+				sea.CanTouch = false
+				sea.CanQuery = false
+				sea.CastShadow = false
+				sea.Material = Enum.Material.SmoothPlastic
+				sea.Size = Vector3.new(1200, layer[1], 700)
+				sea.CFrame = CFrame.new(0, layer[2], apron.edge + apron.direction * 350)
+				sea.Color = layer[3]
+				sea.Transparency = layer[4]
+				table.insert(ground, sea)
+			end
+		end
 		for _, list in cells(data.decor, data.marks) do
 			add(list, props)
 		end
 	end)
 
 	if ok and model.Parent then
+		local segment = model:GetAttribute("Index") // Config.ChunksPerBiome
+		for _, list in { ground, props } do
+			for _, part in list do
+				part:SetAttribute("Segment", segment)
+			end
+		end
 		for _, part in ground do
 			part.Parent = group
 		end

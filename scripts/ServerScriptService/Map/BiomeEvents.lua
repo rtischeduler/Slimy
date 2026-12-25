@@ -7,6 +7,8 @@ local Events = require(Map:WaitForChild("BiomeEventConfig"))
 local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
 local AbilityCombat = require(ServerScriptService:WaitForChild("Abilities"):WaitForChild("AbilityCombat"))
 
+local Meteors = require(ServerScriptService:WaitForChild("Map"):WaitForChild("Meteors"))
+
 local eruption = Instance.new("RemoteEvent")
 eruption.Name = "Eruption"
 eruption.Parent = ReplicatedStorage
@@ -61,6 +63,7 @@ local function launch(seed, segment, watchers, anchor, now, world)
 end
 
 function BiomeEvents.step(seed, targets, now, world)
+	Meteors.step(seed, targets, now, world)
 	local watchers, anchors = {}, {}
 	for _, entry in targets do
 		local z = entry.root.Position.Z
