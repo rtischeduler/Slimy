@@ -450,6 +450,97 @@ local function critPopup(slime)
 	splash(position, rgb(255, 224, 80), 2.7 * visual.scale * 0.6, 14, 1.4)
 end
 
+local function disc(color, transparency)
+	local part = Instance.new("Part")
+	part.Shape = Enum.PartType.Cylinder
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.Neon
+	part.Color = color
+	part.Transparency = transparency
+	return part
+end
+
+local function warning(slime)
+	local visual = visuals[slime]
+	local spot, land = slime:GetAttribute("PounceSpot"), slime:GetAttribute("PounceLand")
+	if not visual or not spot or not land then
+		return
+	end
+	local duration = land - workspace:GetServerTimeNow()
+	if duration <= 0 then
+		return
+	end
+	local wide = (2.7 * visual.scale + 3) * 2
+	local flatten = CFrame.Angles(0, 0, math.pi / 2)
+	local outer = disc(rgb(255, 50, 50), 0.65)
+	outer.Size = Vector3.new(0.15, wide, wide)
+	outer.CFrame = CFrame.new(spot + UP * 0.35) * flatten
+	outer.Parent = folder
+	local inner = disc(rgb(255, 210, 60), 0.35)
+	inner.Size = Vector3.new(0.2, 0.5, 0.5)
+	inner.CFrame = CFrame.new(spot + UP * 0.45) * flatten
+	inner.Parent = folder
+	TweenService:Create(inner, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = Vector3.new(0.2, wide, wide) }):Play()
+	Debris:AddItem(outer, duration)
+	Debris:AddItem(inner, duration)
+end
+
+local function dizzy(slime)
+	local visual = visuals[slime]
+	local finish = slime:GetAttribute("StunUntil")
+	if not visual or not finish then
+		return
+	end
+	local stars = {}
+	for index = 1, 5 do
+		local star = shardTemplate:Clone()
+		star.Color = rgb(255, 228, 60)
+		star.Size = Vector3.one * 1.4
+		star.Parent = folder
+		stars[index] = star
+	end
+	local anchor = disc(WHITE, 1)
+	anchor.Size = Vector3.one * 0.2
+	anchor.Parent = folder
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromScale(12, 1.8)
+	gui.AlwaysOnTop = true
+	gui.LightInfluence = 0
+	gui.Parent = anchor
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextColor3 = rgb(120, 240, 255)
+	label.TextStrokeTransparency = 0
+	label.Text = "DIZZY! 2x DAMAGE"
+	label.Parent = gui
+	local connection
+	connection = RunService.RenderStepped:Connect(function()
+		local now = workspace:GetServerTimeNow()
+		if now >= finish or visuals[slime] ~= visual or slime:GetAttribute("Dead") then
+			connection:Disconnect()
+			anchor:Destroy()
+			for _, star in stars do
+				star:Destroy()
+			end
+			return
+		end
+		local top = visual.part.Position + UP * (visual.part.Size.Y / 2 + 1)
+		local reach = visual.part.Size.X * 0.35
+		anchor.Position = top + UP * 4
+		for index, star in stars do
+			local angle = now * 5 + index / #stars * math.pi * 2
+			star.CFrame = CFrame.new(top + Vector3.new(math.cos(angle) * reach, math.sin(angle * 2) * 0.3, math.sin(angle) * reach)) * CFrame.Angles(angle, angle, 0)
+		end
+	end)
+end
+
 local function add(slime)
 	local pet = slime:GetAttribute("Owner") ~= nil
 	if not pet and slime:GetAttribute("Dead") then
@@ -546,6 +637,12 @@ local function add(slime)
 	if pet then
 		styleBar(gui, false)
 	else
+		slime:GetAttributeChangedSignal("PounceLand"):Connect(function()
+			task.defer(warning, slime)
+		end)
+		slime:GetAttributeChangedSignal("StunUntil"):Connect(function()
+			dizzy(slime)
+		end)
 		slime:GetAttributeChangedSignal("CritAt"):Connect(function()
 			critPopup(slime)
 		end)
@@ -848,7 +945,7 @@ local function predictHit(hit, stats, source, lifetime)
 	if away.Magnitude < 0.1 then
 		return
 	end
-	if slime:GetAttribute("Boss") then
+	if slime:GetAttribute("Boss") or workspace:GetServerTimeNow() < (slime:GetAttribute("PounceLand") or 0) then
 		return
 	end
 	local goal = position + away.Unit * stats.knock

@@ -55,6 +55,12 @@ local EMERGE_TIME = 1.1
 local SEGMENT = Config.ChunkLength * Config.ChunksPerBiome
 local CRIT_CHANCE = 0.18
 local CRIT_POWER = 2.5
+local Hearts = require(script.Parent:WaitForChild("Hearts"))
+local BOSS_POUNCE_TIME = 1.1
+local BOSS_SPIT_SPEED = 38
+local STUN_TIME = 2
+local STUN_POWER = 2
+local PARRY_TIME = 0.45
 
 local folder = Instance.new("Folder")
 folder.Name = "Slimes"
@@ -92,6 +98,7 @@ local sliding = {}
 local nextSlide = 0
 local bosses = {}
 local nextAmbush = {}
+local parry = {}
 
 local function segmentAt(z)
 	return math.max(math.floor(z / (Config.ChunkLength * Config.ChunksPerBiome)), 0)
@@ -505,8 +512,11 @@ local function damage(slime, amount, source, attacker, knock)
 	if slime.boss and attacker then
 		slime.hitters[attacker] = workspace:GetServerTimeNow()
 	end
-	slime.health = math.max(slime.health - amount, 0)
 	local config = slime.config
+	if slime.stunUntil and workspace:GetServerTimeNow() < slime.stunUntil then
+		amount *= STUN_POWER
+	end
+	slime.health = math.max(slime.health - amount, 0)
 	local now = workspace:GetServerTimeNow()
 	local current = SlimeMotion.sample(config, now)
 	local floor = ground(current.X, current.Z) or config:GetAttribute("To")
@@ -517,7 +527,7 @@ local function damage(slime, amount, source, attacker, knock)
 		reward(slime, floor, attacker)
 		return
 	end
-	if slime.boss then
+	if slime.boss or slime.landing then
 		return
 	end
 
@@ -562,6 +572,7 @@ attack.OnServerEvent:Connect(function(player, id)
 		return
 	end
 	lastAttack[player] = math.max(allowed, now) + 1 / stats.speed - 0.03
+	parry[player] = { expires = now + PARRY_TIME, range = stats.range + 5, damage = stats.damage }
 
 	local list = swings[player] or {}
 	swings[player] = list
@@ -716,6 +727,7 @@ end
 Players.PlayerRemoving:Connect(function(player)
 	playerSegment[player] = nil
 	nextAmbush[player] = nil
+	parry[player] = nil
 end)
 
 local function spit(slime, targets, now)
@@ -769,6 +781,34 @@ local function spit(slime, targets, now)
 	spitRemote:FireAllClients(blob.id, blob.from, blob.to, blob.duration, blob.start, blob.color)
 end
 
+local function reflect(blob, point, player, swing, now)
+	local boss = blob.owner
+	blobs[blob] = nil
+	splatRemote:FireAllClients(blob.id, point, nil, Color3.new(1, 1, 1), nil)
+	if not alive[boss] then
+		return
+	end
+	local goal = SlimeMotion.sample(boss.config, now) + Vector3.new(0, boss.radius, 0)
+	local duration = math.max((goal - point).Magnitude / 80, 0.15)
+	nextBlob += 1
+	petBlobs[{ id = nextBlob, from = point, to = goal, lands = now + duration, target = boss, damage = math.max(swing.damage * 2, math.floor(boss.stats.health * 0.04)), player = player, color = Color3.fromRGB(255, 244, 120), sure = true }] = true
+	spitRemote:FireAllClients(nextBlob, point, goal, duration, now, Color3.fromRGB(255, 244, 120), 3.2)
+end
+
+local function parried(blob, targets, point, now)
+	if not blob.owner then
+		return false
+	end
+	for _, entry in targets do
+		local swing = entry.player and parry[entry.player]
+		if swing and os.clock() < swing.expires and (entry.root.Position - point).Magnitude < swing.range then
+			reflect(blob, point, entry.player, swing, now)
+			return true
+		end
+	end
+	return false
+end
+
 local function flyBlobs(targets, now)
 	for blob in blobs do
 		local goal = math.min((now - blob.start) / blob.duration, 1.8)
@@ -779,6 +819,9 @@ local function flyBlobs(targets, now)
 		for index = 1, steps do
 			local progress = from + (goal - from) * index / steps
 			local point = Variants.arc(blob.from, blob.to, progress)
+			if parried(blob, targets, point, now) then
+				break
+			end
 			local struck = nil
 			for _, entry in targets do
 				if entry.segment == blob.segment and (entry.root.Position - point).Magnitude < SPIT_REACH then
@@ -840,6 +883,15 @@ local function pounce(slime, targets, now)
 	if slime.landing then
 		if now >= slime.landing then
 			slime.landing = nil
+			if slime.boss then
+				slime.stunUntil = now + STUN_TIME
+				slime.spitAt = nil
+				slime.nextHop = slime.stunUntil + 0.3
+				slime.nextSpit = math.max(slime.nextSpit, slime.stunUntil + 0.6)
+				slime.nextPounce = math.max(slime.nextPounce, slime.stunUntil + 1.5)
+				config:SetAttribute("SpitAt", 0)
+				config:SetAttribute("StunUntil", slime.stunUntil)
+			end
 			local here = config:GetAttribute("To")
 			for _, entry in targets do
 				local offset = entry.root.Position - here
@@ -871,15 +923,18 @@ local function pounce(slime, targets, now)
 		if not entry.root.Parent then
 			return
 		end
-		local goal = entry.root.Position + flat(entry.root.AssemblyLinearVelocity) * POUNCE_TIME
+		local airtime = if boss then BOSS_POUNCE_TIME else POUNCE_TIME
+		local goal = entry.root.Position + flat(entry.root.AssemblyLinearVelocity) * airtime * 0.7
 		if boss then
 			goal = Vector3.new(goal.X, goal.Y, math.clamp(goal.Z, slime.arena, slime.limit))
 		end
 		local to = ground(goal.X, goal.Z)
 		if to and flat(to - from).Magnitude < 50 then
-			hop(slime, from, to, 0, POUNCE_TIME, if boss then 18 else 11)
-			slime.landing = now + POUNCE_TIME
-			slime.nextHop = now + POUNCE_TIME + 0.6
+			hop(slime, from, to, 0.1, airtime, if boss then 18 else 11)
+			slime.landing = now + airtime + 0.2
+			slime.nextHop = now + airtime + 0.8
+			config:SetAttribute("PounceSpot", to)
+			config:SetAttribute("PounceLand", slime.landing)
 		end
 		return
 	end
@@ -935,7 +990,7 @@ local function bossSpit(slime, targets, now)
 
 	local aim = best.root.Position
 	if stats.leads then
-		aim += flat(best.root.AssemblyLinearVelocity) * (nearest / SPIT_SPEED)
+		aim += flat(best.root.AssemblyLinearVelocity) * (nearest / BOSS_SPIT_SPEED)
 	end
 	local color = SlimeKinds[config:GetAttribute("Biome")][config:GetAttribute("Kind")].color
 	for index = 1, stats.volley do
@@ -947,8 +1002,9 @@ local function bossSpit(slime, targets, now)
 			from = origin,
 			to = origin + offset,
 			start = now,
-			duration = math.max(offset.Magnitude / SPIT_SPEED, 0.15),
+			duration = math.max(offset.Magnitude / BOSS_SPIT_SPEED, 0.15),
 			damage = stats.spit,
+			owner = slime,
 			progress = 0,
 			segment = slime.segment,
 			color = color,
@@ -1003,6 +1059,26 @@ local function spawnBoss(segment, record, now)
 	return slime
 end
 
+local function dropHearts(slime, now)
+	local share = slime.health / slime.stats.health
+	local due = if share <= 0.25 then 3 elseif share <= 0.5 then 2 elseif share <= 0.75 then 1 else 0
+	if due <= (slime.dropped or 0) then
+		return
+	end
+	slime.dropped = due
+	local here = SlimeMotion.sample(slime.config, now)
+	local turn = rng:NextNumber(0, math.pi * 2)
+	for index = 1, 2 do
+		local angle = turn + index * math.pi + rng:NextNumber(-0.5, 0.5)
+		local reach = slime.radius + rng:NextNumber(5, 10)
+		local z = math.clamp(here.Z + math.sin(angle) * reach, slime.arena, slime.limit)
+		local spot = ground(here.X + math.cos(angle) * reach, z) or ground(MapGenerator.trailAt(seed, z).X, z)
+		if spot then
+			Hearts.drop(here + Vector3.new(0, slime.radius, 0), spot)
+		end
+	end
+end
+
 local function manageBosses(targets, now)
 	local wanted = {}
 	for _, entry in targets do
@@ -1039,6 +1115,7 @@ local function manageBosses(targets, now)
 		if not watched and not wanted[segment] then
 			remove(slime)
 		elseif now - slime.lastFought > BOSS_RESET and slime.health < slime.stats.health then
+			slime.dropped = 0
 			slime.health = slime.stats.health
 			slime.config:SetAttribute("Health", slime.health)
 			table.clear(slime.hitters)
@@ -1066,7 +1143,7 @@ local function landPetBlobs(now)
 		petBlobs[blob] = nil
 		local slime = blob.target
 		-- a slime that hopped well clear has dodged it
-		if alive[slime] and flat(SlimeMotion.sample(slime.config, now) - blob.to).Magnitude < slime.radius + 4 then
+		if alive[slime] and (blob.sure or flat(SlimeMotion.sample(slime.config, now) - blob.to).Magnitude < slime.radius + 4) then
 			damage(slime, blob.damage, blob.from, blob.player, 1)
 		end
 		splatRemote:FireAllClients(blob.id, blob.to, nil, blob.color, nil)
@@ -1098,6 +1175,12 @@ while true do
 	end
 	BiomeEvents.step(seed, playing, now, world)
 	ambushes(playing, now)
+	Hearts.step(playing, now)
+	for _, boss in bosses do
+		if boss.slime and alive[boss.slime] then
+			dropHearts(boss.slime, now)
+		end
+	end
 	landslides(targets, now)
 	local foes = PetCombat.foes(now)
 	for _, entry in playing do
@@ -1130,6 +1213,9 @@ while true do
 	for slime in alive do
 		-- everyone in this biome has a menu open, so it holds still
 		if busy[slime.segment] and not active[slime.segment] then
+			continue
+		end
+		if slime.stunUntil and now < slime.stunUntil then
 			continue
 		end
 		local near = inBiome[slime.segment] or {}
