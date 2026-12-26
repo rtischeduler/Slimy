@@ -1,10 +1,11 @@
-local AssetService = game:GetService("AssetService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
+local MeshStore = require(ReplicatedStorage:WaitForChild("Meshes"):WaitForChild("MeshStore"))
+local MeshShapes = require(ReplicatedStorage:WaitForChild("Meshes"):WaitForChild("MeshShapes"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
 local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
 local Upgrades = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
@@ -61,47 +62,7 @@ folder.Name = "CoinVisuals"
 folder.Parent = workspace
 
 local function buildTemplate()
-	local mesh = AssetService:CreateEditableMesh()
-	assert(mesh, "EditableMesh memory budget exceeded")
-	local function face(a, b, c, color)
-		local triangle = mesh:AddTriangle(mesh:AddVertex(a), mesh:AddVertex(b), mesh:AddVertex(c))
-		local normal = mesh:AddNormal((b - a):Cross(c - a).Unit)
-		mesh:SetFaceNormals(triangle, { normal, normal, normal })
-		local id = mesh:AddColor(color, 1)
-		mesh:SetFaceColors(triangle, { id, id, id })
-	end
-	local function point(k, radius, z)
-		local angle = k / 10 * math.pi * 2
-		return Vector3.new(math.cos(angle) * radius, math.sin(angle) * radius, z)
-	end
-	local gold, edge, shine = rgb(255, 206, 62), rgb(232, 160, 32), rgb(255, 236, 140)
-	for k = 0, 9 do
-		local n = k + 1
-		face(point(k, 1.1, -0.18), point(n, 1.1, -0.18), point(n, 1.1, 0.18), edge)
-		face(point(k, 1.1, -0.18), point(n, 1.1, 0.18), point(k, 1.1, 0.18), edge)
-		for _, side in { -1, 1 } do
-			local function quad(a, b, c, d, color)
-				if side == 1 then
-					face(a, b, c, color)
-					face(a, c, d, color)
-				else
-					face(a, c, b, color)
-					face(a, d, c, color)
-				end
-			end
-			local z = 0.18 * side
-			quad(point(k, 0.82, z), point(k, 1.1, z), point(n, 1.1, z), point(n, 0.82, z), edge)
-			local middle = Vector3.new(0, 0, 0.3 * side)
-			if side == 1 then
-				face(middle, point(k, 0.82, z), point(n, 0.82, z), if k % 2 == 0 then gold else shine)
-			else
-				face(middle, point(n, 0.82, z), point(k, 0.82, z), if k % 2 == 0 then gold else shine)
-			end
-		end
-	end
-	return AssetService:CreateMeshPartAsync(Content.fromObject(mesh), {
-		CollisionFidelity = Enum.CollisionFidelity.Box,
-	})
+	return (MeshStore.part("coin", MeshShapes.coin()))
 end
 
 local ok, template = pcall(buildTemplate)

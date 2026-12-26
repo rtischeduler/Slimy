@@ -46,6 +46,24 @@ local function label(parent, value, x, y, width, height, color)
 	return text
 end
 
+local pending = {}
+local working = false
+
+local function queue(job)
+	table.insert(pending, job)
+	if working then
+		return
+	end
+	working = true
+	task.defer(function()
+		while #pending > 0 do
+			table.remove(pending, 1)()
+			task.wait()
+		end
+		working = false
+	end)
+end
+
 local function picture(parent, kind, x, y, width, height)
 	local view = make("ViewportFrame", parent, {
 		BackgroundTransparency = 1,
@@ -59,11 +77,13 @@ local function picture(parent, kind, x, y, width, height)
 		FieldOfView = 35,
 		CFrame = CFrame.lookAt(Vector3.new(0, 5, -14), Vector3.new(0, 2.3, 0)),
 	})
-	local ok, part, center = pcall(SlimeModel.pet, kind, "^ ^")
-	if ok then
-		part.CFrame = CFrame.new(center)
-		part.Parent = view
-	end
+	queue(function()
+		local ok, part, center = pcall(SlimeModel.pet, kind, "^ ^")
+		if ok then
+			part.CFrame = CFrame.new(center)
+			part.Parent = view
+		end
+	end)
 	return view
 end
 

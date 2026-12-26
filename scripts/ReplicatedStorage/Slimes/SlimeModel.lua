@@ -1,7 +1,7 @@
-local AssetService = game:GetService("AssetService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
+local MeshStore = require(ReplicatedStorage:WaitForChild("Meshes"):WaitForChild("MeshStore"))
 
 local rgb = Color3.fromRGB
 local UP = Vector3.new(0, 1, 0)
@@ -150,57 +150,9 @@ function accessories.Sprinkles(list, rng, color)
 	end
 end
 
-local function meshTemplate(triangles, colored)
-	local low = Vector3.one * math.huge
-	local high = -low
-	for _, tri in triangles do
-		low = low:Min(tri[1]):Min(tri[2]):Min(tri[3])
-		high = high:Max(tri[1]):Max(tri[2]):Max(tri[3])
-	end
-	local center = (low + high) / 2
-
-	local mesh = AssetService:CreateEditableMesh()
-	assert(mesh, "EditableMesh memory budget exceeded")
-
-	local colorIds = {}
-	for _, tri in triangles do
-		local a, b, c = tri[1] - center, tri[2] - center, tri[3] - center
-		local cross = (b - a):Cross(c - a)
-		if cross.Magnitude < 0.0001 then
-			continue
-		end
-		local face = mesh:AddTriangle(mesh:AddVertex(a), mesh:AddVertex(b), mesh:AddVertex(c))
-		local normalId = mesh:AddNormal(cross.Unit)
-		mesh:SetFaceNormals(face, { normalId, normalId, normalId })
-		if colored then
-			local colorId = colorIds[tri[4]]
-			if not colorId then
-				colorId = mesh:AddColor(tri[4], 1)
-				colorIds[tri[4]] = colorId
-			end
-			mesh:SetFaceColors(face, { colorId, colorId, colorId })
-		end
-	end
-
-	local content = Content.fromObject(mesh)
-	pcall(function()
-		local result, stored = AssetService:CreateDataModelContentAsync(content)
-		if result == Enum.CreateContentResult.Success then
-			content = stored
-			mesh:Destroy()
-		end
-	end)
-
-	local part = AssetService:CreateMeshPartAsync(content, {
-		CollisionFidelity = Enum.CollisionFidelity.Box,
-	})
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanTouch = false
-	part.CanQuery = false
+local function meshTemplate(key, triangles, colored)
+	local part, center = MeshStore.part(key, triangles, { colored = colored })
 	part.CastShadow = false
-	part.Material = Enum.Material.SmoothPlastic
-	part.Color = WHITE
 	return part, center
 end
 
@@ -500,25 +452,33 @@ local SlimeModel = {
 
 local pets = {}
 
-function SlimeModel.pet(kind, face, ghost)
-	local key = kind.name .. face .. (if ghost then "ghost" else "")
-	local cached = pets[key]
-	if not cached then
-		local rng = Random.new(7)
-		local triangles = {}
-		addBody(triangles, rng, brighten(kind.color))
-		faces[face](triangles, rng)
-		accessories[kind.accessory](triangles, rng, brighten(kind.accent))
-		if ghost then
-			for _, triangle in triangles do
-				local color = triangle[4]
-				if color ~= DARK then
-					local light = 0.45 + 0.4 * (color.R * 0.3 + color.G * 0.59 + color.B * 0.11)
-					triangle[4] = Color3.new(light, light, light)
-				end
+function SlimeModel.petName(kind, face, ghost)
+	return `pet:{kind.name}:{face}:{if ghost then 1 else 0}`
+end
+
+function SlimeModel.petTriangles(kind, face, ghost)
+	local rng = Random.new(7)
+	local triangles = {}
+	addBody(triangles, rng, brighten(kind.color))
+	faces[face](triangles, rng)
+	accessories[kind.accessory](triangles, rng, brighten(kind.accent))
+	if ghost then
+		for _, triangle in triangles do
+			local color = triangle[4]
+			if color ~= DARK then
+				local light = 0.45 + 0.4 * (color.R * 0.3 + color.G * 0.59 + color.B * 0.11)
+				triangle[4] = Color3.new(light, light, light)
 			end
 		end
-		local part, center = meshTemplate(triangles, true)
+	end
+	return triangles
+end
+
+function SlimeModel.pet(kind, face, ghost)
+	local key = SlimeModel.petName(kind, face, ghost)
+	local cached = pets[key]
+	if not cached then
+		local part, center = meshTemplate(key, SlimeModel.petTriangles(kind, face, ghost), true)
 		cached = { part = part, center = center }
 		pets[key] = cached
 	end

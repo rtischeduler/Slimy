@@ -5,6 +5,8 @@ local CoinService = require(game:GetService("ServerScriptService"):WaitForChild(
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ComboService = require(game:GetService("ServerScriptService"):WaitForChild("Coins"):WaitForChild("ComboService"))
 local BiomeEvents = require(game:GetService("ServerScriptService"):WaitForChild("Map"):WaitForChild("BiomeEvents"))
+local DailyService = require(game:GetService("ServerScriptService"):WaitForChild("Daily"):WaitForChild("DailyService"))
+local PetXp = require(game:GetService("ServerScriptService"):WaitForChild("Pets"):WaitForChild("PetXp"))
 local AbilityCombat = require(game:GetService("ServerScriptService"):WaitForChild("Abilities"):WaitForChild("AbilityCombat"))
 
 local Map = ReplicatedStorage:WaitForChild("Map")
@@ -100,6 +102,7 @@ local nextSlide = 0
 local bosses = {}
 local nextAmbush = {}
 local parry = {}
+local nextGolden = {}
 
 local function segmentAt(z)
 	return math.max(math.floor(z / (Config.ChunkLength * Config.ChunksPerBiome)), 0)
@@ -156,8 +159,13 @@ local function makeSlime(biome, choice, size, shade, position, record)
 	local kind = SlimeKinds[biome][choice]
 	local variant = Variants[size]
 	local segment = segmentAt(position.Z)
+	local golden = size ~= "Mini" and workspace:GetServerTimeNow() >= (nextGolden[segment] or 0) and rng:NextNumber() < Variants.Golden.chance
+	if golden then
+		nextGolden[segment] = workspace:GetServerTimeNow() + Variants.Golden.rest
+		size, shade, variant = "Normal", 1, Variants.Normal
+	end
 	local scale = kind.scale * SIZE * variant.scale * rng:NextNumber(0.85, 1.15)
-	local health = math.floor(kind.health * variant.health * Variants.healthBoost(segment))
+	local health = math.floor(kind.health * variant.health * Variants.healthBoost(segment) * (if golden then Variants.Golden.health else 1))
 
 	local config = Instance.new("Configuration")
 	config.Name = "Slime"
@@ -181,7 +189,12 @@ local function makeSlime(biome, choice, size, shade, position, record)
 		nextHop = workspace:GetServerTimeNow() + rng:NextNumber(0.5, 3),
 		lastTouch = 0,
 	}
-	if size ~= "Mini" and rng:NextNumber() < Variants.spitterChance(segment) then
+	if golden then
+		slime.golden = true
+		slime.flights = 0
+		slime.hitters = {}
+		config:SetAttribute("Golden", true)
+	elseif size ~= "Mini" and rng:NextNumber() < Variants.spitterChance(segment) then
 		slime.spitter = true
 		slime.nextSpit = workspace:GetServerTimeNow() + rng:NextNumber(1, 3)
 		config:SetAttribute("Spitter", true)
@@ -385,7 +398,64 @@ local function chasing(player)
 	return count
 end
 
+local function escape(slime)
+	alive[slime] = nil
+	slime.record.count -= 1
+	slime.config:SetAttribute("Escaped", true)
+	slime.config:SetAttribute("Dead", true)
+	task.delay(1.5, slime.config.Destroy, slime.config)
+end
+
+local function flee(slime, now, targets)
+	local from = slime.config:GetAttribute("To")
+	local threat, distance = nil, if slime.alarmed then math.huge else 40
+	for _, entry in targets do
+		local d = flat(entry.root.Position - from).Magnitude
+		if d < distance then
+			threat, distance = entry, d
+		end
+	end
+
+	if threat and not slime.alarmed then
+		slime.alarmed = true
+		slime.config:SetAttribute("Fleeing", true)
+	end
+
+	local to = from
+	if slime.alarmed then
+		slime.flights += 1
+		if slime.flights > Variants.Golden.flights then
+			escape(slime)
+			return
+		end
+	end
+
+	local away = if threat then flat(from - threat.root.Position) else Vector3.zero
+	if away.Magnitude < 0.1 then
+		local angle = rng:NextNumber(0, math.pi * 2)
+		away = Vector3.new(math.cos(angle), 0, math.sin(angle))
+	end
+	local step = if slime.alarmed then Variants.Golden.step else 4
+	local jitter = rng:NextNumber(-25, 25)
+	for _, turn in { 0, 55, -55, 100, -100, 145, -145 } do
+		local direction = CFrame.Angles(0, math.rad(turn + jitter), 0):VectorToWorldSpace(away.Unit)
+		local spot = ground(from.X + direction.X * step, from.Z + direction.Z * step)
+		if spot and spot.Z > SAFE_Z and segmentAt(spot.Z) == slime.segment and reachable(from, spot) then
+			to = spot
+			break
+		end
+	end
+
+	local duration = if slime.alarmed then 0.4 else 0.6
+	hop(slime, from, to, 0.08, duration, if slime.alarmed then 4.5 else 2.4)
+	slime.nextHop = now + 0.08 + duration + (if slime.alarmed then 0.12 else rng:NextNumber(1, 2.5))
+end
+
 local function think(slime, now, targets)
+	if slime.golden then
+		flee(slime, now, targets)
+		return
+	end
 	local from = slime.config:GetAttribute("To")
 	local best, distance = nil, if slime.boss then BOSS_SIGHT elseif slime.spitter then SPIT_RANGE else SIGHT
 	for _, entry in targets do
@@ -482,7 +552,21 @@ local function reward(slime, floor, attacker)
 			if hitter.Parent and at > (hitter:GetAttribute("TeleportedAt") or 0) then
 				Gates.kill(hitter, slime.home.Z)
 				Gates.boss(hitter, slime.segment)
+				DailyService.add(hitter, "kills", 1)
+				DailyService.add(hitter, "bosses", 1)
+				PetXp.add(hitter, 10)
 				CoinService.drop(hitter, floor, slime.stats.coins)
+			end
+		end
+		return
+	end
+	if slime.golden then
+		for hitter, at in slime.hitters do
+			if hitter.Parent and at > (hitter:GetAttribute("TeleportedAt") or 0) then
+				Gates.kill(hitter, slime.home.Z)
+				DailyService.add(hitter, "kills", 1)
+				PetXp.add(hitter, 5)
+				CoinService.drop(hitter, floor, Variants.goldenCoins(slime.segment))
 			end
 		end
 		return
@@ -492,10 +576,15 @@ local function reward(slime, floor, attacker)
 	local bonus = math.floor(slime.config:GetAttribute("MaxHealth") / 75)
 	local coins = ComboService.kill(attacker, rng:NextInteger(1, 3) + bonus, workspace:GetServerTimeNow(), floor)
 	CoinService.drop(attacker, floor, coins)
+	if attacker then
+		DailyService.add(attacker, "kills", 1)
+		PetXp.add(attacker, 1)
+		DailyService.best(attacker, "combo", attacker:GetAttribute("Combo") or 0)
+	end
 end
 
 local function burn(slime, amount, attacker)
-	if slime.boss and attacker then
+	if slime.hitters and attacker then
 		slime.hitters[attacker] = workspace:GetServerTimeNow()
 	end
 	slime.health = math.max(slime.health - amount, 0)
@@ -510,7 +599,7 @@ local function burn(slime, amount, attacker)
 end
 
 local function damage(slime, amount, source, attacker, knock)
-	if slime.boss and attacker then
+	if slime.hitters and attacker then
 		slime.hitters[attacker] = workspace:GetServerTimeNow()
 	end
 	local config = slime.config
@@ -1236,7 +1325,7 @@ while true do
 			pounce(slime, near, now)
 		end
 		local position = SlimeMotion.sample(slime.config, now)
-		if now - slime.lastTouch >= CONTACT_COOLDOWN then
+		if not slime.golden and now - slime.lastTouch >= CONTACT_COOLDOWN then
 			for _, entry in near do
 				local offset = entry.root.Position - position
 				if flat(offset).Magnitude < slime.radius + 1.2 + entry.radius and math.abs(offset.Y) < 5 then

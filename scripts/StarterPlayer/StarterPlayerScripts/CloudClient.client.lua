@@ -10,6 +10,9 @@ while not ReplicatedStorage:GetAttribute("MapSeed") do
 	ReplicatedStorage:GetAttributeChangedSignal("MapSeed"):Wait()
 end
 
+local MeshStore = require(ReplicatedStorage:WaitForChild("Meshes"):WaitForChild("MeshStore"))
+local MeshShapes = require(ReplicatedStorage:WaitForChild("Meshes"):WaitForChild("MeshShapes"))
+
 local seed = ReplicatedStorage:GetAttribute("MapSeed")
 
 local SPEED = 9
@@ -26,91 +29,18 @@ local folder = Instance.new("Model")
 folder.Name = "Clouds"
 folder.Parent = workspace
 
-local function cloudTriangles(variant)
-	local rng = Random.new(variant * 977)
-	local triangles = {}
-
-	local function puff(x, y, z, size)
-		MapGenerator.blob(triangles, rng, Vector3.new(x, y, z), size, Color3.new(1, 1, 1), 0.2)
-	end
-
-	puff(0, 1.5, -4, rng:NextNumber(8, 9.5))
-	puff(rng:NextNumber(-7, -5), 0, rng:NextNumber(-8, 0), rng:NextNumber(5, 6.5))
-	puff(rng:NextNumber(5, 7), 0, rng:NextNumber(-6, 2), rng:NextNumber(5, 6.5))
-	puff(rng:NextNumber(-2, 2), 0.5, rng:NextNumber(6, 8), rng:NextNumber(6, 7.5))
-	puff(rng:NextNumber(-3, 3), -0.5, rng:NextNumber(14, 16), rng:NextNumber(4, 5))
-	puff(rng:NextNumber(-3, 3), -1.2, rng:NextNumber(21, 23), rng:NextNumber(2.2, 3))
-
-	for _, tri in triangles do
-		for i = 1, 3 do
-			local p = tri[i]
-			tri[i] = Vector3.new(p.X, math.max(p.Y, -3), p.Z)
-		end
-	end
-
-	return triangles
-end
-
 local function cloudShape(variant)
-	local triangles = cloudTriangles(variant)
-	local low = Vector3.one * math.huge
-	local high = -low
-	for _, tri in triangles do
-		low = low:Min(tri[1]):Min(tri[2]):Min(tri[3])
-		high = high:Max(tri[1]):Max(tri[2]):Max(tri[3])
-	end
-	local center = (low + high) / 2
-	local size = high - low
-
-	local mesh = AssetService:CreateEditableMesh()
-	assert(mesh, "EditableMesh memory budget exceeded")
-
-	for _, tri in triangles do
-		local a, b, c = tri[1] - center, tri[2] - center, tri[3] - center
-		local cross = (b - a):Cross(c - a)
-		if cross.Magnitude < 0.001 then
-			continue
-		end
-		local face = mesh:AddTriangle(mesh:AddVertex(a), mesh:AddVertex(b), mesh:AddVertex(c))
-		local normalId = mesh:AddNormal(cross.Unit)
-		mesh:SetFaceNormals(face, { normalId, normalId, normalId })
-
-		local uvs = {}
-		for i, p in { a, b, c } do
-			local u = math.clamp(p.Z / size.Z + 0.5, 0.5 / IMAGE_WIDTH, 1 - 0.5 / IMAGE_WIDTH)
-			local v = math.clamp(0.5 - p.Y / size.Y, 0.5 / IMAGE_HEIGHT, 1 - 0.5 / IMAGE_HEIGHT)
-			uvs[i] = mesh:AddUV(Vector2.new(u, v))
-		end
-		mesh:SetFaceUVs(face, uvs)
-	end
-
-	local content = Content.fromObject(mesh)
-	pcall(function()
-		local result, stored = AssetService:CreateDataModelContentAsync(content)
-		if result == Enum.CreateContentResult.Success then
-			content = stored
-			mesh:Destroy()
-		end
-	end)
-
-	return content
+	local part = MeshStore.part(`cloud:{variant}`, MeshShapes.cloud(variant), { colored = false, uv = MeshShapes.CloudImage })
+	part.CastShadow = false
+	return part
 end
 
-local function cloudSlot(content)
-	local part = AssetService:CreateMeshPartAsync(content, {
-		CollisionFidelity = Enum.CollisionFidelity.Box,
-	})
+local function cloudSlot(shape)
+	local part = shape:Clone()
 
 	local image = AssetService:CreateEditableImage({ Size = Vector2.new(IMAGE_WIDTH, IMAGE_HEIGHT) })
 	assert(image, "EditableImage memory budget exceeded")
 
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanTouch = false
-	part.CanQuery = false
-	part.CastShadow = false
-	part.Material = Enum.Material.SmoothPlastic
-	part.Color = Color3.new(1, 1, 1)
 	part.TextureContent = Content.fromObject(image)
 
 	return {

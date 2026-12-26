@@ -3,12 +3,13 @@ local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local AssetService = game:GetService("AssetService")
 
 local Map = ReplicatedStorage:WaitForChild("Map")
 local Config = require(Map:WaitForChild("MapConfig"))
 local MapGenerator = require(Map:WaitForChild("MapGenerator"))
 local Biomes = require(Map:WaitForChild("Biomes"))
+local MeshStore = require(ReplicatedStorage:WaitForChild("Meshes"):WaitForChild("MeshStore"))
+local MeshShapes = require(ReplicatedStorage:WaitForChild("Meshes"):WaitForChild("MeshShapes"))
 local launch = ReplicatedStorage:WaitForChild("RocketLaunch")
 
 local player = Players.LocalPlayer
@@ -36,132 +37,18 @@ local function part(parent, size, cframe, color, shape, material)
 	return p
 end
 
-local WHITE, SHADE, RED = rgb(236, 240, 252), rgb(206, 212, 234), rgb(236, 82, 90)
-local DARK, TRIM, GLASS = rgb(84, 86, 110), rgb(255, 196, 76), rgb(110, 214, 255)
-local SIDES = 8
-
-local function rocketTriangles()
-	local list = {}
-	-- `inside` is any point behind the face, so every face ends up pointing outwards
-	local function tri(a, b, c, color, inside, index)
-		if (b - a):Cross(c - a):Dot((a + b + c) / 3 - inside) < 0 then
-			b, c = c, b
-		end
-		local tone = ((index or #list) % 3) * 0.035
-		table.insert(list, { a, b, c, color:Lerp(Color3.new(0, 0, 0), tone) })
-	end
-	local function quad(a, b, c, d, color, inside, index)
-		tri(a, b, c, color, inside, index)
-		tri(a, c, d, color, inside, index)
-	end
-	local function point(k, y, r)
-		local angle = (k + 0.5) / SIDES * math.pi * 2
-		return Vector3.new(math.sin(angle) * r, y, -math.cos(angle) * r)
-	end
-
-	-- height, radius, and the colour of the band going up from there
-	local profile = {
-		{ 1, 2, DARK }, { 2.3, 1.45, DARK }, { 2.5, 2.3, TRIM }, { 3.1, 2.75, WHITE },
-		{ 5, 3.3, WHITE }, { 8.4, 3.4, WHITE }, { 10.8, 3, TRIM }, { 11.4, 2.85, RED },
-		{ 13.2, 2.25, RED }, { 14.7, 1.35, RED }, { 15.5, 0.55, RED },
-	}
-	for n = 1, #profile - 1 do
-		local low, high = profile[n], profile[n + 1]
-		local inside = Vector3.new(0, (low[1] + high[1]) / 2, 0)
-		for k = 0, SIDES - 1 do
-			quad(point(k, low[1], low[2]), point(k + 1, low[1], low[2]), point(k + 1, high[1], high[2]), point(k, high[1], high[2]), low[3], inside, k)
-		end
-	end
-	local bottom, top = profile[1], profile[#profile]
-	for k = 0, SIDES - 1 do
-		tri(point(k, bottom[1], bottom[2]), point(k + 1, bottom[1], bottom[2]), Vector3.new(0, 1.6, 0), DARK, Vector3.new(0, 2, 0))
-		tri(point(k, top[1], top[2]), point(k + 1, top[1], top[2]), Vector3.new(0, 15.85, 0), RED, Vector3.new(0, 15, 0), k)
-	end
-
-	-- a flat shape given some thickness
-	local function slab(outline, offset, color)
-		local middle = Vector3.zero
-		for _, v in outline do
-			middle += v / #outline
-		end
-		local inside = middle + offset / 2
-		for n, a in outline do
-			local b = outline[n % #outline + 1]
-			tri(a, b, middle, color, inside)
-			tri(a + offset, b + offset, middle + offset, color, inside)
-			quad(a, b, b + offset, a + offset, color, inside, n)
-		end
-	end
-
-	-- three stubby fins with blunt tips, none of them across the window
-	for k = 0, 2 do
-		local turn = CFrame.Angles(0, math.rad(k * 120), 0)
-		local outline = {}
-		for n, v in { { 2.5, 6.8 }, { 4.5, 5 }, { 5.3, 2.2 }, { 5.1, 0 }, { 4, 0 }, { 2.3, 2.9 } } do
-			outline[n] = turn * Vector3.new(-0.45, v[2], v[1])
-		end
-		slab(outline, turn * Vector3.new(0.9, 0, 0), RED)
-	end
-
-	-- window: an eight-sided rim with glass standing just proud of it
-	for _, ring in { { 1.55, -2.7, -0.75, TRIM }, { 1.05, -3.45, -0.2, GLASS } } do
-		local outline = {}
-		for k = 0, SIDES - 1 do
-			local angle = (k + 0.5) / SIDES * math.pi * 2
-			outline[k + 1] = Vector3.new(math.sin(angle) * ring[1], 7.6 + math.cos(angle) * ring[1], ring[2])
-		end
-		slab(outline, Vector3.new(0, 0, ring[3]), ring[4])
-	end
-	return list
-end
+local WHITE = rgb(236, 240, 252)
 
 local function rocketMesh()
-	local triangles = rocketTriangles()
-	local low, high = triangles[1][1], triangles[1][1]
-	for _, t in triangles do
-		low = low:Min(t[1]):Min(t[2]):Min(t[3])
-		high = high:Max(t[1]):Max(t[2]):Max(t[3])
-	end
-	local center = (low + high) / 2
-	local mesh = AssetService:CreateEditableMesh()
-	local colorIds = {}
-	for _, t in triangles do
-		local a, b, c = t[1] - center, t[2] - center, t[3] - center
-		local face = mesh:AddTriangle(mesh:AddVertex(a), mesh:AddVertex(b), mesh:AddVertex(c))
-		local key = t[4]:ToHex()
-		colorIds[key] = colorIds[key] or mesh:AddColor(t[4], 1)
-		mesh:SetFaceColors(face, { colorIds[key], colorIds[key], colorIds[key] })
-		local normal = mesh:AddNormal((b - a):Cross(c - a).Unit)
-		mesh:SetFaceNormals(face, { normal, normal, normal })
-	end
-	-- bake it like the terrain does, so it does not sit in the small editable mesh budget
-	local content = Content.fromObject(mesh)
-	local baked = false
-	pcall(function()
-		local result, stored = AssetService:CreateDataModelContentAsync(content)
-		if result == Enum.CreateContentResult.Success then
-			content = stored
-			baked = true
-		end
-	end)
-	local body = AssetService:CreateMeshPartAsync(content, { CollisionFidelity = Enum.CollisionFidelity.Box })
-	if baked then
-		mesh:Destroy()
-	end
-	body.Anchored = true
-	body.CanCollide = false
-	body.CanQuery = false
-	body.CanTouch = false
+	local body, center = MeshStore.part("rocket", MeshShapes.rocket())
 	body.CastShadow = false
-	body.Material = Enum.Material.SmoothPlastic
-	body.Color = Color3.new(1, 1, 1)
 	body.CFrame = CFrame.new(center)
 	return body
 end
 
 -- the same shape from thin wedges, for when the engine will not make meshes
 local function wedgeRocket(model)
-	for _, t in rocketTriangles() do
+	for _, t in MeshShapes.rocket() do
 		local a, b, c, color = t[1], t[2], t[3], t[4]
 		local drop = (b - a):Cross(c - a).Unit * 0.05
 		a, b, c = a - drop, b - drop, c - drop

@@ -110,6 +110,12 @@ function Variants.boss(segment)
 	}
 end
 
+Variants.Golden = { chance = 0.02, rest = 90, health = 2.5, step = 9, flights = 22 }
+
+function Variants.goldenCoins(segment)
+	return math.min(30 + 8 * segment, 80)
+end
+
 function Variants.shade(color, index)
 	local shade = Variants.Shades[index] or Variants.Shades[1]
 	local h, s, v = color:ToHSV()

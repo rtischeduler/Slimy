@@ -74,6 +74,20 @@ local function fortify(player, state)
 	return true
 end
 
+local function shape(value)
+	local list = {}
+	for _, entry in string.split(value, ";") do
+		table.insert(list, PetConfig.loose(entry))
+	end
+	return table.concat(list, ";")
+end
+
+local function train(state, xp)
+	local boost = PetConfig.levelBoost(PetConfig.level(xp))
+	state.base = math.floor(state.core * boost)
+	state.damage = state.power * boost
+end
+
 local function create(player, root, value, segment)
 	states[player] = states[player] or {}
 	local list, seen = {}, {}
@@ -88,20 +102,29 @@ local function create(player, root, value, segment)
 		local size = PetConfig.size(data[6])
 		local count = math.clamp(tonumber(data[7]) or 1, 1, #PetConfig.Groups)
 		local group = PetConfig.Groups[count]
-		seen[entry] = (seen[entry] or 0) + 1
+		local identity = PetConfig.loose(entry)
+		seen[identity] = (seen[identity] or 0) + 1
 
 		for index = 1, count do
-			local key = entry .. "#" .. seen[entry] .. "#" .. index
+			local key = identity .. "#" .. seen[identity] .. "#" .. index
 			local state = states[player][key]
 			if not state then
 				state = PetState.new(tonumber(data[4]) or 1, segment)
 				state.max = math.floor(state.max * size.health * group.health)
 				state.health = state.max
-				state.damage *= size.damage * group.damage
-				state.base = state.max
+				local strength = PetConfig.strength(data[1])
+				state.max = math.floor(state.max * strength)
+				state.health = state.max
+				local boost = PetConfig.starBoost(tonumber(data[8]))
+				state.core = math.floor(state.max * boost)
+				state.power = state.damage * size.damage * group.damage * strength * boost
+				state.base = state.core
+				state.max = state.core
+				state.health = state.core
 				states[player][key] = state
 			end
 
+			train(state, tonumber(data[9]))
 			fortify(player, state)
 
 			local config = Instance.new("Configuration")
@@ -133,6 +156,7 @@ local function create(player, root, value, segment)
 			table.insert(list, {
 				config = config,
 				state = state,
+				order = slot,
 				variant = variant,
 				speed = size.speed * group.speed,
 				slot = offset,
@@ -145,6 +169,7 @@ local function create(player, root, value, segment)
 		end
 	end
 	list.value = value
+	list.shape = shape(value)
 	pets[player] = list
 	return list
 end
@@ -200,7 +225,7 @@ end
 local function move(pet, player, root, now, world)
 	local from = pet.config:GetAttribute("To")
 	local speed = pet.speed * Upgrades.value(player, "PetSpeed")
-	local power = Upgrades.value(player, "PetDamage")
+	local power = Upgrades.value(player, "PetDamage") * PetConfig.bonus(player, "damage")
 	local cooldown = (COOLDOWNS[pet.variant] or COOLDOWNS.Normal) / speed
 
 	local strike = pet.strike
@@ -361,8 +386,16 @@ function PetCombat.step(targets, now, world)
 		local segment = world.segmentAt(root.Position.Z)
 		local members = pets[player]
 		if members and members.value ~= value then
-			discard(player)
-			members = nil
+			if members.shape ~= shape(value) then
+				discard(player)
+				members = nil
+			else
+				local entries = string.split(value, ";")
+				for _, pet in ipairs(members) do
+					train(pet.state, tonumber(string.split(entries[pet.order], "|")[9]))
+				end
+				members.value = value
+			end
 		end
 		members = members or create(player, root, value, segment)
 		if not members then

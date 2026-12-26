@@ -361,6 +361,18 @@ function icons.CandyLand(add)
 	gem(add, 50, 38, 13, 10, rgb(112, 190, 255), 0.6)
 end
 
+function icons.Daily(add)
+	local red = rgb(236, 74, 100)
+	local gold = rgb(255, 206, 62)
+	add({ { 14, 44 }, { 50, 44 }, { 50, 94 }, { 18, 94 } }, red:Lerp(WHITE, 0.12))
+	add({ { 50, 44 }, { 86, 44 }, { 82, 94 }, { 50, 94 } }, red:Lerp(BLACK, 0.14))
+	add({ { 8, 28 }, { 92, 28 }, { 90, 46 }, { 10, 46 } }, red)
+	add({ { 42, 28 }, { 58, 28 }, { 58, 94 }, { 42, 94 } }, gold)
+	split(add, { 50, 28 }, { 24, 6 }, { 20, 22 }, { 32, 30 }, gold)
+	split(add, { 50, 28 }, { 76, 6 }, { 80, 22 }, { 68, 30 }, gold)
+	gem(add, 50, 28, 9, 6, rgb(255, 232, 130))
+end
+
 function icons.Heal(add)
 	local green = rgb(96, 220, 110)
 	add({ { 36, 10 }, { 50, 10 }, { 50, 90 }, { 36, 90 } }, green:Lerp(WHITE, 0.18))

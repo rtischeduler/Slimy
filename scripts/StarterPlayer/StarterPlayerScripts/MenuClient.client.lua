@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local UserInputService = game:GetService("UserInputService")
 
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
@@ -12,6 +13,9 @@ local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild(
 local RebirthConfig = require(ReplicatedStorage:WaitForChild("Rebirth"):WaitForChild("RebirthConfig"))
 
 local GameSettings = require(game:GetService("ReplicatedStorage"):WaitForChild("UI"):WaitForChild("GameSettings"))
+
+local DailyPanel = require(ReplicatedStorage.UI:WaitForChild("DailyPanel"))
+local TradePanel = require(ReplicatedStorage.UI:WaitForChild("TradePanel"))
 
 local rgb = Color3.fromRGB
 local WHITE = rgb(255, 255, 255)
@@ -121,7 +125,7 @@ function builders.Inventory(body)
 		ClipsDescendants = true,
 	})
 	local pages, current = {}, 1
-	for index, name in { "Pets", "Weapons", "Abilities" } do
+	for index, name in { "Pets", "Weapons", "Abilities", "Index" } do
 		pages[index] = make("Frame", holder, {
 			Name = if name == "Pets" then "CollectionPage" else name .. "Page",
 			Position = UDim2.fromScale(index - 1, 0),
@@ -129,7 +133,7 @@ function builders.Inventory(body)
 			BackgroundTransparency = 1,
 		})
 		local tab = make("TextButton", body, {
-			Position = UDim2.fromOffset(index * 130 - 111, 0),
+			Position = UDim2.fromOffset(index * 128 - 122, 0),
 			Size = UDim2.fromOffset(122, 32),
 			BackgroundColor3 = rgb(84, 70, 110),
 			BorderSizePixel = 0,
@@ -149,19 +153,13 @@ function builders.Inventory(body)
 	end
 end
 
+local openMenu
+local leaveTrade
+
 function builders.Trade(body)
-	for side, title in { "Your Offer", "Their Offer" } do
-		local left = if side == 1 then 22 else 290
-		text(body, title, UDim2.fromOffset(228, 28), UDim2.fromOffset(left + 114, 18), 22, CREAM)
-		for row = 0, 1 do
-			for column = 0, 2 do
-				slot(body, UDim2.fromOffset(left + column * 78, 40 + row * 78), 72)
-			end
-		end
-	end
-	text(body, "No trade partner", UDim2.fromOffset(300, 26), UDim2.fromOffset(260, 214), 20, CREAM)
-	action(body, "Accept", rgb(100, 204, 96), UDim2.fromOffset(150, 240), 31)
-	action(body, "Decline", rgb(240, 92, 96), UDim2.fromOffset(370, 240), 37)
+	leaveTrade = TradePanel.build(body, slot, function()
+		openMenu("Trade")
+	end)
 end
 
 function builders.Shop(body)
@@ -601,12 +599,17 @@ function builders.Settings(body)
 	refresh()
 end
 
+function builders.Daily(body, button)
+	DailyPanel.build(body, button, theme)
+end
+
 local menus = {
 	{ name = "Inventory", key = Enum.KeyCode.B, hint = "B", color = rgb(236, 140, 62) },
 	{ name = "Trade", key = Enum.KeyCode.T, hint = "T", color = rgb(84, 170, 240) },
 	{ name = "Shop", key = Enum.KeyCode.G, hint = "G", color = rgb(96, 196, 92) },
 	{ name = "Teleport", key = Enum.KeyCode.Y, hint = "Y", color = rgb(150, 110, 230), right = true },
 	{ name = "Rebirth", key = Enum.KeyCode.R, hint = "R", color = rgb(255, 120, 190), right = true, wide = true },
+	{ name = "Daily", key = Enum.KeyCode.J, hint = "J", color = rgb(255, 196, 44), right = true, wide = true },
 	{ name = "Settings", key = Enum.KeyCode.P, color = rgb(196, 208, 224), top = true },
 }
 local sideButtons = {}
@@ -625,7 +628,7 @@ local HOME = UDim2.fromScale(0.5, 0.52)
 local BELOW = UDim2.fromScale(0.5, 1.6)
 local LEFT = UDim2.fromScale(-0.6, 0.52)
 local RIGHT = UDim2.fromScale(1.6, 0.52)
-local ORDER = { Inventory = 1, Trade = 2, Shop = 3, Teleport = 4, Rebirth = 5, Settings = 6 }
+local ORDER = { Inventory = 1, Trade = 2, Shop = 3, Teleport = 4, Rebirth = 5, Daily = 6, Settings = 7 }
 
 local function slide(window, goal, direction, hide)
 	local tween = TweenService:Create(window, TweenInfo.new(0.45, Enum.EasingStyle.Back, direction), { Position = goal })
@@ -643,6 +646,9 @@ local function show(name, quiet)
 	local previous = opened
 	opened = if previous == name then nil else name
 	gui:SetAttribute("Open", opened ~= nil)
+	if previous == "Trade" and leaveTrade then
+		leaveTrade()
+	end
 	if not quiet then
 		Sfx.play(if opened then "Click" else "Close")
 	end
@@ -791,7 +797,7 @@ for order, menu in menus do
 		Position = UDim2.fromOffset(20, 60),
 		Size = UDim2.fromOffset(520, 320),
 	})
-	builders[menu.name](body)
+	builders[menu.name](body, button)
 end
 
 local counter = make("Frame", gui, {
@@ -806,6 +812,8 @@ local counterScale = make("UIScale", counter, {})
 for _, button in sideButtons do
 	if button.Name == "Rebirth" then
 		button.Position = UDim2.new(0, 0, 1, 105)
+	elseif button.Name == "Daily" then
+		button.Position = UDim2.new(0, 0, 1, 179)
 	else
 		button.AnchorPoint = Vector2.new(1, 0)
 		button.Position = UDim2.new(1, 0, 1, 10)
@@ -845,6 +853,36 @@ local function count()
 end
 player:GetAttributeChangedSignal("Rebirths"):Connect(count)
 count()
+
+do
+	local pass = theme("button", art("ImageButton", counter, panelImage(56, 56, BASE, 14, 61), BASE, {
+		Name = "DoubleCoinsBuy",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromOffset(-8, 0),
+		Size = UDim2.fromOffset(56, 56),
+		AutoButtonColor = false,
+	}))
+	art("ImageLabel", pass, coinImage, rgb(255, 206, 62), {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.42),
+		Size = UDim2.fromOffset(34, 34),
+	})
+	text(pass, "2x", UDim2.fromOffset(52, 22), UDim2.new(0.5, 0, 1, -10), 20, rgb(255, 224, 80))
+	pass.Activated:Connect(function()
+		MarketplaceService:PromptGamePassPurchase(player, 2133077435)
+	end)
+	local function owned()
+		pass.Visible = player:GetAttribute("DoubleCoins") ~= true
+	end
+	player:GetAttributeChangedSignal("DoubleCoins"):Connect(owned)
+	owned()
+end
+
+openMenu = function(name)
+	if opened ~= name then
+		show(name)
+	end
+end
 
 close = function(name)
 	if opened == name then
@@ -939,6 +977,31 @@ task.spawn(function()
 	holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(follow)
 	gui:GetPropertyChangedSignal("AbsolutePosition"):Connect(follow)
 	follow()
+end)
+
+task.spawn(function()
+	local playerGui = player.PlayerGui
+	local function settled()
+		local character = player.Character
+		local death = playerGui:FindFirstChild("DeathScreen")
+		return game:IsLoaded()
+			and player:GetAttribute("DailyDay") ~= nil
+			and character ~= nil
+			and character:GetAttribute("Placed") == true
+			and not (death and death.Enabled)
+			and not opened
+			and not gui:GetAttribute("Board")
+	end
+	while not settled() do
+		task.wait(0.25)
+	end
+	task.wait(1)
+	while not settled() do
+		task.wait(0.25)
+	end
+	if not player:GetAttribute("DailyClaimed1") then
+		show("Daily")
+	end
 end)
 
 while not ReplicatedStorage:GetAttribute("MapSeed") do

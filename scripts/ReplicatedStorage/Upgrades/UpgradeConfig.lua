@@ -1,3 +1,5 @@
+local PetConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Slimes"):WaitForChild("PetConfig"))
+
 local rgb = Color3.fromRGB
 
 local UpgradeConfig = {
@@ -45,7 +47,7 @@ function UpgradeConfig.cost(upgrade, level)
 end
 
 function UpgradeConfig.damage(player, amount)
-	return math.floor(amount * UpgradeConfig.value(player, "Damage") + 0.5)
+	return math.floor(amount * UpgradeConfig.value(player, "Damage") * PetConfig.bonus(player, "damage") + 0.5)
 end
 
 return UpgradeConfig

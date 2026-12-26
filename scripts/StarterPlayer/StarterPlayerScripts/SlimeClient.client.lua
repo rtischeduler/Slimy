@@ -14,8 +14,8 @@ local SlimeMotion = require(Slimes:WaitForChild("SlimeMotion"))
 
 local PetConfig = require(Slimes:WaitForChild("PetConfig"))
 local SlimeModel = require(Slimes:WaitForChild("SlimeModel"))
-local addBody, addFace = SlimeModel.addBody, SlimeModel.addFace
-local accessories, meshTemplate = SlimeModel.accessories, SlimeModel.meshTemplate
+local meshTemplate = SlimeModel.meshTemplate
+local MeshShapes = require(ReplicatedStorage:WaitForChild("Meshes"):WaitForChild("MeshShapes"))
 
 local attack = ReplicatedStorage:WaitForChild("SlimeAttack")
 local report = ReplicatedStorage:WaitForChild("SlimeHit")
@@ -59,28 +59,6 @@ end
 
 local Variants = require(Slimes:WaitForChild("SlimeVariants"))
 
--- Built the first time each shade is seen, then reused.
--- spitters are a paler version; ones that lead their shots are pale pink
-local function bodyColor(kind, shade, style)
-	local color = Variants.shade(kind.color, shade)
-	if style == 1 then
-		return color:Lerp(Color3.new(1, 1, 1), 0.5)
-	elseif style == 2 then
-		return color:Lerp(Color3.fromRGB(255, 190, 200), 0.65)
-	end
-	return color
-end
-
-local function addCrown(list)
-	local gold = rgb(255, 204, 48)
-	MapGenerator.prism(list, Vector3.new(0, 3.05, 0), Vector3.new(0, 3.75, 0), 1.45, 1.55, 8, gold, 0)
-	for k = 0, 7 do
-		local angle = k / 8 * math.pi * 2
-		local base = Vector3.new(math.cos(angle) * 1.35, 3.65, math.sin(angle) * 1.35)
-		MapGenerator.prism(list, base, base + UP * 1.2, 0.42, 0, 4, gold, 0)
-	end
-end
-
 local building = {}
 local failed = {}
 
@@ -93,20 +71,7 @@ local function build(biome, index, shade, style)
 	local kind = SlimeKinds[biome][index]
 	building[key] = true
 	local ok, result = pcall(function()
-		local rng = Random.new(index * 131)
-		local triangles = {}
-		addBody(triangles, rng, bodyColor(kind, shade, style))
-		if kind.eyes then
-			SlimeModel.alienFace(triangles, rng, kind, bodyColor(kind, shade, style))
-		else
-			addFace(triangles, rng)
-		end
-		if style == 3 then
-			addCrown(triangles)
-		else
-			accessories[kind.accessory](triangles, rng, kind.accent)
-		end
-		return (meshTemplate(triangles, true))
+		return (meshTemplate(MeshShapes.slimeName(biome, index, shade, style), MeshShapes.slime(kind, index, shade, style), true))
 	end)
 	building[key] = nil
 	if ok then
@@ -131,30 +96,19 @@ local function templateFor(biome, index, shade, style)
 	return nil
 end
 
-for biome, kinds in SlimeKinds do
-	if kinds[1].eyes then
-		continue -- aliens are built when first seen
-	end
-	for index in kinds do
-		build(biome, index, 1)
-	end
-end
-
-local shardOk, shardResult = pcall(function()
-	local points = { Vector3.xAxis, -Vector3.xAxis, Vector3.yAxis, -Vector3.yAxis, Vector3.zAxis, -Vector3.zAxis }
-	local shard = {}
-	for _, x in { 1, 2 } do
-		for _, y in { 3, 4 } do
-			for _, z in { 5, 6 } do
-				local a, b, c = points[x], points[y], points[z]
-				if (b - a):Cross(c - a):Dot(a + b + c) < 0 then
-					b, c = c, b
-				end
-				table.insert(shard, { a, b, c, WHITE })
-			end
+task.spawn(function()
+	for biome, kinds in SlimeKinds do
+		if kinds[1].eyes then
+			continue -- aliens are built when first seen
+		end
+		for index in kinds do
+			build(biome, index, 1)
 		end
 	end
-	return (meshTemplate(shard, false))
+end)
+
+local shardOk, shardResult = pcall(function()
+	return (meshTemplate("shard", MeshShapes.shard(), false))
 end)
 shardTemplate = if shardOk then shardResult else blob(WHITE)
 
@@ -636,7 +590,7 @@ local function add(slime)
 		stopFollowing = stopFollowing,
 		gui = gui,
 		fill = fill,
-		color = bodyColor(kind, shade, style),
+		color = MeshShapes.bodyColor(kind, shade, style),
 		scale = scale,
 		baseSize = size * scale,
 		pet = pet,

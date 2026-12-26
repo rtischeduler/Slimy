@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Abilities"):WaitForChild("AbilityConfig"))
+local DailyService = require(game:GetService("ServerScriptService"):WaitForChild("Daily"):WaitForChild("DailyService"))
 local SlimeMotion = require(ReplicatedStorage:WaitForChild("Slimes"):WaitForChild("SlimeMotion"))
 
 local Upgrades = require(ReplicatedStorage:WaitForChild("Upgrades"):WaitForChild("UpgradeConfig"))
@@ -122,6 +123,7 @@ use.OnServerEvent:Connect(function(player, slot)
 	if casts[id](player, character, root, humanoid, ability, level, now) then
 		ready[player][id] = now + ability.cooldown[level]
 		player:SetAttribute("Cooldown_" .. id, ready[player][id])
+		DailyService.add(player, "abilities", 1)
 	end
 end)
 

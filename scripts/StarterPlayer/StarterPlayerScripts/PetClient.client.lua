@@ -6,6 +6,7 @@ local TweenService = game:GetService("TweenService")
 local Slimes = ReplicatedStorage:WaitForChild("Slimes")
 local SlimeKinds = require(Slimes:WaitForChild("SlimeKinds"))
 local SlimeModel = require(Slimes:WaitForChild("SlimeModel"))
+local MeshShapes = require(ReplicatedStorage:WaitForChild("Meshes"):WaitForChild("MeshShapes"))
 local PetConfig = require(Slimes:WaitForChild("PetConfig"))
 local MapGenerator = require(ReplicatedStorage:WaitForChild("Map"):WaitForChild("MapGenerator"))
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
@@ -46,9 +47,7 @@ local function label(parent, value, position, size, color)
 end
 
 local function piece(parent, from, to, radius, sides, color, transparency)
-	local triangles = {}
-	MapGenerator.prism(triangles, UP * from, UP * to, radius, radius, sides, color, 0)
-	local part, center = SlimeModel.meshTemplate(triangles, true)
+	local part, center = SlimeModel.meshTemplate(MeshShapes.jarName(from, to, radius, color), MeshShapes.jar(from, to, radius, sides, color), true)
 	part.Transparency = transparency or 0
 	part.CFrame = CFrame.new(center)
 	part.Parent = parent

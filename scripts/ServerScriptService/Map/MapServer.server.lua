@@ -10,6 +10,7 @@ local Gates = require(script.Parent:WaitForChild("Gates"))
 local RebirthStore = require(script.Parent:WaitForChild("RebirthStore"))
 local RebirthConfig = require(ReplicatedStorage:WaitForChild("Rebirth"):WaitForChild("RebirthConfig"))
 local Biomes = require(Map:WaitForChild("Biomes"))
+local MeshShapes = require(ReplicatedStorage:WaitForChild("Meshes"):WaitForChild("MeshShapes"))
 local ServerScriptService = game:GetService("ServerScriptService")
 local CoinService = require(ServerScriptService:WaitForChild("Coins"):WaitForChild("CoinService"))
 local resetWeapons = ServerScriptService:WaitForChild("Weapons"):WaitForChild("WeaponServer"):WaitForChild("ResetWeapons")
@@ -18,16 +19,18 @@ local PetCombat = require(game:GetService("ServerScriptService"):WaitForChild("P
 local seed = if Config.Seed ~= 0 then Config.Seed else Random.new():NextInteger(1, 1000000)
 local THICKNESS = 1
 local ALWAYS_LOADED = 5
-local STRIPS = 12
 
 local baseplate = workspace:FindFirstChild("Baseplate")
 if baseplate then
 	baseplate:Destroy()
 end
 
-local trail = Instance.new("Folder")
-trail.Name = "Trail"
-trail.Parent = workspace
+local trail = workspace:FindFirstChild("Trail")
+if not trail then
+	trail = Instance.new("Folder")
+	trail.Name = "Trail"
+	trail.Parent = workspace
+end
 
 local function setup(part, parent)
 	part.Anchored = true
@@ -80,59 +83,43 @@ local chunks = {}
 local held = {}
 local placed = {}
 
+for _, model in trail:GetChildren() do
+	if model:GetAttribute("Baked") and model:GetAttribute("Seed") == seed then
+		chunks[model:GetAttribute("Index")] = model
+	else
+		model:Destroy()
+	end
+end
+
 local function buildChunk(index)
 	if chunks[index] then
 		return
 	end
 	local data = MapGenerator.generate(seed, index)
-	local length = Config.ChunkLength
-	local middle = (index + 0.5) * length
 
 	local model = Instance.new("Model")
 	model.Name = "Chunk" .. index
 	model:SetAttribute("Index", index)
 	model:SetAttribute("Biome", data.biome)
 	pcall(function()
-		model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+		model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	end)
 
 	for _, tri in data.terrain do
 		triangle(model, tri[1], tri[2], tri[3], tri[4])
 	end
 
-	for _, collider in data.colliders do
-		block(model, collider.size, collider.cframe)
-	end
-
-	for _, side in { -1, 1 } do
-		block(model, Vector3.new(2, 160, length), CFrame.new(side * (Config.ShoreStart + 4), 60, middle))
-	end
-	if index == 0 then
-		block(model, Vector3.new(Config.HalfWidth * 2, 160, 2), CFrame.new(0, 60, Config.StartShore - 4))
-	end
-
-	local startZ = index * length
-	local nearWater, nearGround = MapGenerator.surface(seed, startZ)
-	local farWater, farGround = MapGenerator.surface(seed, startZ + length)
-	local middleWater, middleGround = MapGenerator.surface(seed, middle)
-	local uniform = nearWater == farWater and nearWater == middleWater and nearGround == farGround and nearGround == middleGround
-	local strips = if uniform then 1 else STRIPS
-	local depth = length / strips
-
-	for strip = 1, strips do
-		local z = startZ + (strip - 0.5) * depth
-		local waterColor, groundColor = MapGenerator.surface(seed, z)
-
-		local seabed = block(model, Vector3.new(1200, 2, depth), CFrame.new(0, Config.SeaFloor - 1.5, z))
-		seabed.Color = groundColor
-		seabed.Transparency = 0
-
-		local water = block(model, Vector3.new(1200, 1, depth), CFrame.new(0, -0.5, z))
-		water.Name = "Water"
-		water.Color = waterColor
-		water.Transparency = 0.3
-		water.CanCollide = false
-		water.CanQuery = false
+	for _, spec in MeshShapes.blocks(seed, index, data) do
+		local part = block(model, spec.size, CFrame.new(spec.position))
+		if spec.color then
+			part.Color = spec.color
+			part.Transparency = spec.transparency
+		end
+		if spec.water then
+			part.Name = "Water"
+			part.CanCollide = false
+			part.CanQuery = false
+		end
 	end
 
 	model.Parent = trail
@@ -236,7 +223,7 @@ local function sendToSaved(player, character)
 		buildChunk(index)
 	end
 	pcall(function()
-		player:RequestStreamAroundAsync(target.Position, 5)
+		player:RequestStreamAroundAsync(target.Position, 2)
 	end)
 	if player.Character ~= character or not root.Parent then
 		return
@@ -481,7 +468,7 @@ while true do
 	end
 
 	for index, model in chunks do
-		if not wanted[index] and not isHeld(index) then
+		if not wanted[index] and not isHeld(index) and not model:GetAttribute("Baked") then
 			model:Destroy()
 			chunks[index] = nil
 		end

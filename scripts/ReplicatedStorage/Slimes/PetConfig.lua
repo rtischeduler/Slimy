@@ -1,4 +1,13 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Map = ReplicatedStorage:WaitForChild("Map")
+local Biomes = require(Map:WaitForChild("Biomes"))
+local MapConfig = require(Map:WaitForChild("MapConfig"))
+
 local rgb = Color3.fromRGB
+
+local ALIEN_STRENGTH = 1.75
+local SPACE_Z = #Biomes.Order * MapConfig.ChunkLength * MapConfig.ChunksPerBiome
 
 local PetConfig = {
 	Jars = {
@@ -6,6 +15,7 @@ local PetConfig = {
 		{ name = "Silver Jar", luck = 1.3, price = 75, odds = { 40, 38, 16, 5, 1 }, lid = rgb(196, 208, 224) },
 		{ name = "Royal Jar", luck = 1.7, price = 200, odds = { 10, 30, 40, 16, 4 }, lid = rgb(150, 92, 220) },
 		{ name = "Golden Jar", luck = 2.2, price = 500, odds = { 0, 10, 40, 35, 15 }, lid = rgb(255, 196, 44) },
+		{ name = "Cosmic Jar", luck = 2.6, price = 1000, odds = { 0, 0, 35, 45, 20 }, lid = rgb(70, 232, 200), world = 2 },
 	},
 	Faces = { "> <", "^ ^", ":3" },
 	Rarities = {
@@ -30,6 +40,73 @@ PetConfig.Groups = {
 	{ name = "Twins", weight = 11, health = 0.7, damage = 0.7, speed = 1.25 },
 	{ name = "Triplets", weight = 4, health = 0.6, damage = 0.6, speed = 1.5 },
 }
+
+PetConfig.Sets = {
+	{ name = "Earth Slimes", attribute = "SetEarth", biomes = Biomes.Order, stat = "coins", amount = 0.25, text = "+25% coins" },
+	{ name = "Alien Slimes", attribute = "SetAlien", biomes = Biomes.Planets, stat = "damage", amount = 0.25, text = "+25% damage" },
+}
+
+PetConfig.MaxLevel = 10
+PetConfig.MaxStar = 3
+PetConfig.FuseCount = 3
+
+function PetConfig.xpFor(level)
+	return 10 * level * (level - 1)
+end
+
+PetConfig.MaxXp = PetConfig.xpFor(PetConfig.MaxLevel)
+
+function PetConfig.level(xp)
+	local level = 1
+	while level < PetConfig.MaxLevel and (xp or 0) >= PetConfig.xpFor(level + 1) do
+		level += 1
+	end
+	return level
+end
+
+function PetConfig.starBoost(star)
+	return 1 + 0.5 * (star or 0)
+end
+
+function PetConfig.levelBoost(level)
+	return 1 + 0.05 * (level - 1)
+end
+
+function PetConfig.loose(entry)
+	return string.match(entry, "^(.*)|[^|]*$") or entry
+end
+
+function PetConfig.strength(biome)
+	return if Biomes.PlanetInfo[biome] then ALIEN_STRENGTH else 1
+end
+
+function PetConfig.jarOpen(jar, z)
+	return jar.world ~= 2 or (z ~= nil and z >= SPACE_Z)
+end
+
+function PetConfig.jarBiomes(jar)
+	return if jar.world == 2 then Biomes.Planets else Biomes.Order
+end
+
+function PetConfig.collected(set, found)
+	local total = 0
+	for _, biome in set.biomes do
+		if found[biome] then
+			total += 1
+		end
+	end
+	return total
+end
+
+function PetConfig.bonus(player, stat)
+	local total = 1
+	for _, set in PetConfig.Sets do
+		if set.stat == stat and player:GetAttribute(set.attribute) then
+			total += set.amount
+		end
+	end
+	return total
+end
 
 local function pick(list, luck, roll)
 	local weights, total = {}, 0

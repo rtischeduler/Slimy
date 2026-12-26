@@ -1,5 +1,5 @@
 return {
-	Seed = 0,
+	Seed = 20261,
 	ChunkLength = 120,
 	HalfWidth = 120,
 	Rows = 12,
