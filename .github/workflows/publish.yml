@@ -154,7 +154,7 @@ jobs:
           echo "Dry run - nothing published. Re-run with dry_run unchecked to publish."
 
       - name: Back up original place
-        if: ${{ !inputs.dry_run && steps.apply.outputs.changed != '0' }}
+        if: ${{ !inputs.dry_run }}
         uses: actions/upload-artifact@v4
         with:
           name: original-place-backup
@@ -163,36 +163,55 @@ jobs:
 
       - name: Publish place
         id: publish
-        if: ${{ !inputs.dry_run && steps.apply.outputs.changed != '0' }}
+        if: ${{ !inputs.dry_run }}
         env:
           ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
           PLACE_ID: ${{ steps.place.outputs.place_id }}
           UNIVERSE_ID: ${{ steps.place.outputs.universe_id }}
           VERSION_TYPE: ${{ inputs.version_type }}
+        run: bash tools/publish_place.sh edited.rbxl
+
+      - name: Bake meshes (upload only new or changed ones)
+        id: bake
+        if: ${{ !inputs.dry_run }}
+        continue-on-error: true
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+          PLACE_ID: ${{ steps.place.outputs.place_id }}
+          UNIVERSE_ID: ${{ steps.place.outputs.universe_id }}
+          PLACE_VERSION: ${{ steps.publish.outputs.version }}
+        run: python3 tools/bake_meshes.py
+
+      - name: Add mesh IDs to the place
+        id: meshes
+        if: ${{ !inputs.dry_run && hashFiles('baked/ReplicatedStorage/Meshes/MeshIds.lua') != '' }}
         run: |
           set -euo pipefail
-          MAX_ATTEMPTS=10
-          DELAY=60
-          CODE=000
-          for attempt in $(seq 1 $MAX_ATTEMPTS); do
-            CODE=$(curl -sS -o resp.json -w '%{http_code}' -X POST \
-              "https://apis.roblox.com/universes/v1/$UNIVERSE_ID/places/$PLACE_ID/versions?versionType=$VERSION_TYPE" \
-              -H "x-api-key: $ROBLOX_API_KEY" \
-              -H "Content-Type: application/octet-stream" \
-              --data-binary @edited.rbxl) || CODE=000
-            echo "Attempt $attempt/$MAX_ATTEMPTS: HTTP $CODE"
-            cat resp.json 2>/dev/null; echo
-            case "$CODE" in
-              200) break ;;
-              409|429|000|5??) sleep $DELAY ;;
-              *) break ;;
-            esac
-          done
-          if [ "$CODE" != "200" ]; then
-            echo "::error::Publish failed with HTTP $CODE (401/403 means the key needs universe-places:write)"
-            exit 1
-          fi
-          echo "Published ($VERSION_TYPE): $(cat resp.json)" >> "$GITHUB_STEP_SUMMARY"
+          echo "ReplicatedStorage/Meshes/MeshIds.lua" > mesh_manifest.txt
+          lune run tools/apply_edited_scripts edited.rbxl final.rbxl mesh_report.md baked mesh_manifest.txt
+          cat mesh_report.md.result >> "$GITHUB_OUTPUT"
+
+      - name: Publish place with mesh IDs
+        if: ${{ !inputs.dry_run && steps.meshes.outputs.changed == '1' }}
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+          PLACE_ID: ${{ steps.place.outputs.place_id }}
+          UNIVERSE_ID: ${{ steps.place.outputs.universe_id }}
+          VERSION_TYPE: ${{ inputs.version_type }}
+        run: bash tools/publish_place.sh final.rbxl
+
+      - name: Save mesh IDs
+        if: ${{ always() && !inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          [ -f assets/mesh_ids.json ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/mesh_ids.json
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Save mesh asset IDs"
+          git pull -q --rebase --autostash origin "$GITHUB_REF_NAME"
+          git push -q origin "HEAD:$GITHUB_REF_NAME"
 
       - name: Clear published scripts from EditedScripts
         if: ${{ !inputs.dry_run && steps.publish.outcome == 'success' }}
