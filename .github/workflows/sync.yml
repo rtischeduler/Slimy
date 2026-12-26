@@ -161,6 +161,13 @@ jobs:
 
           local game = roblox.deserializePlace(fs.readFile(inputPath))
 
+          local workspaceService = game:GetService("Workspace")
+          for _, child in workspaceService:GetChildren() do
+              if child:GetAttribute("BakedWorld") then
+                  child:Destroy()
+              end
+          end
+
           -- rbxl -> rbxlx
           fs.writeFile(xmlPath, roblox.serializePlace(game, true))
 

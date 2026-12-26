@@ -5,6 +5,9 @@ from upload_skyboxes import API, creator, http
 SAVED = "assets/mesh_ids.json"
 SOURCE = "tools/bake_meshes.luau"
 OUT = "baked/ReplicatedStorage/Meshes/MeshIds.lua"
+LAYOUT = "tools/bake_layout.luau"
+WORLD = "baked/world.json"
+CHUNKS_PER_TASK = 8
 LIMIT = 45 * 60
 
 def run_task(script):
@@ -29,6 +32,18 @@ def write(saved):
     with open(OUT, "w") as f:
         f.write("return {\n" + "".join(line + "\n" for line in lines) + "}\n")
 
+def layout(saved):
+    template = open(LAYOUT).read().replace("__SAVED__", json.dumps(saved, separators=(",", ":")))
+    chunks, first, total = [], 0, 1
+    while first < total:
+        result = run_task(template.replace("__FIRST__", str(first)).replace("__COUNT__", str(CHUNKS_PER_TASK)))
+        total = int(result["total"])
+        chunks += result.get("chunks") or []
+        first += CHUNKS_PER_TASK
+        print(f"Laid out {len(chunks)} of {total} chunks", flush=True)
+    with open(WORLD, "w") as f:
+        json.dump({"chunks": chunks}, f, separators=(",", ":"))
+
 def main():
     saved = json.load(open(SAVED)) if os.path.exists(SAVED) else {}
     owner = creator()
@@ -45,6 +60,7 @@ def main():
             saved = {name: entry for name, entry in saved.items() if name in keys}
             write(saved)
             print(f"All {len(saved)} meshes are uploaded")
+            layout(saved)
             return
         write(saved)
         print(f"Uploaded {len(added)} this round, {len(saved)} total. {result.get('failure') or ''}", flush=True)
@@ -53,6 +69,7 @@ def main():
             break
         if result.get("failure"):
             time.sleep(60)
+    layout(saved)
     print("::warning::Not every mesh is uploaded yet. Run this workflow again to continue; the rest are built in game meanwhile.")
 
 if __name__ == "__main__":

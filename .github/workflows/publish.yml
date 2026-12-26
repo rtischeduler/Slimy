@@ -189,9 +189,14 @@ jobs:
           set -euo pipefail
           echo "ReplicatedStorage/Meshes/MeshIds.lua" > mesh_manifest.txt
           lune run tools/apply_edited_scripts edited.rbxl final.rbxl mesh_report.md baked mesh_manifest.txt
-          cat mesh_report.md.result >> "$GITHUB_OUTPUT"
+          if [ -f baked/world.json ]; then
+            lune run tools/place_world final.rbxl final.rbxl baked/world.json
+            echo "changed=1" >> "$GITHUB_OUTPUT"
+          else
+            cat mesh_report.md.result >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Publish place with mesh IDs
+      - name: Publish place with mesh IDs and pre-placed trail
         if: ${{ !inputs.dry_run && steps.meshes.outputs.changed == '1' }}
         env:
           ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
