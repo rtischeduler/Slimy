@@ -36,7 +36,16 @@ def layout(saved):
     template = open(LAYOUT).read().replace("__SAVED__", json.dumps(saved, separators=(",", ":")))
     chunks, first, total = [], 0, 1
     while first < total:
-        result = run_task(template.replace("__FIRST__", str(first)).replace("__COUNT__", str(CHUNKS_PER_TASK)))
+        script = template.replace("__FIRST__", str(first)).replace("__COUNT__", str(CHUNKS_PER_TASK))
+        for attempt in range(4):
+            try:
+                result = run_task(script)
+                break
+            except SystemExit as error:
+                if attempt == 3:
+                    raise
+                print(f"Layout failed, retrying: {error}", flush=True)
+                time.sleep(30)
         total = int(result["total"])
         chunks += result.get("chunks") or []
         first += CHUNKS_PER_TASK
@@ -52,7 +61,15 @@ def main():
     start, stalls = time.time(), 0
     write(saved)
     while time.time() - start < LIMIT:
-        result = run_task(template.replace("__SAVED__", json.dumps(saved, separators=(",", ":"))))
+        try:
+            result = run_task(template.replace("__SAVED__", json.dumps(saved, separators=(",", ":"))))
+        except SystemExit as error:
+            print(f"Bake round failed, retrying: {error}", flush=True)
+            stalls += 1
+            if stalls >= 4:
+                break
+            time.sleep(60)
+            continue
         added = result.get("meshes") or {}
         saved.update(added)
         if result.get("done"):

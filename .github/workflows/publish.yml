@@ -36,6 +36,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref_name }}
           sparse-checkout: |
             EditedScripts
             tools
@@ -161,14 +162,14 @@ jobs:
           path: place.rbxl
           retention-days: 30
 
-      - name: Publish place
+      - name: Save place for baking (not live yet)
         id: publish
         if: ${{ !inputs.dry_run }}
         env:
           ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
           PLACE_ID: ${{ steps.place.outputs.place_id }}
           UNIVERSE_ID: ${{ steps.place.outputs.universe_id }}
-          VERSION_TYPE: ${{ inputs.version_type }}
+          VERSION_TYPE: Saved
         run: bash tools/publish_place.sh edited.rbxl
 
       - name: Bake meshes (upload only new or changed ones)
@@ -184,6 +185,7 @@ jobs:
 
       - name: Add mesh IDs to the place
         id: meshes
+        continue-on-error: true
         if: ${{ !inputs.dry_run && hashFiles('baked/ReplicatedStorage/Meshes/MeshIds.lua') != '' }}
         run: |
           set -euo pipefail
@@ -196,14 +198,20 @@ jobs:
             cat mesh_report.md.result >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish place with mesh IDs and pre-placed trail
-        if: ${{ !inputs.dry_run && steps.meshes.outputs.changed == '1' }}
+      - name: Publish finished place
+        id: release
+        if: ${{ !inputs.dry_run }}
         env:
           ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
           PLACE_ID: ${{ steps.place.outputs.place_id }}
           UNIVERSE_ID: ${{ steps.place.outputs.universe_id }}
           VERSION_TYPE: ${{ inputs.version_type }}
-        run: bash tools/publish_place.sh final.rbxl
+          MESHES: ${{ steps.meshes.outcome }}
+        run: |
+          set -euo pipefail
+          FILE=edited.rbxl
+          if [ "$MESHES" = "success" ]; then FILE=final.rbxl; fi
+          bash tools/publish_place.sh "$FILE"
 
       - name: Save mesh IDs
         if: ${{ always() && !inputs.dry_run }}
@@ -219,7 +227,7 @@ jobs:
           git push -q origin "HEAD:$GITHUB_REF_NAME"
 
       - name: Clear published scripts from EditedScripts
-        if: ${{ !inputs.dry_run && steps.publish.outcome == 'success' }}
+        if: ${{ !inputs.dry_run && steps.release.outcome == 'success' }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
