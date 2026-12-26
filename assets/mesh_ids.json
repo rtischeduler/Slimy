@@ -1,0 +1,812 @@
+{
+ "chunk:20261:0:ground:1": {
+  "count": 528,
+  "hash": 724673789,
+  "id": 80842922084354
+ },
+ "chunk:20261:0:prop1:1": {
+  "count": 424,
+  "hash": 801122213,
+  "id": 131329926396165
+ },
+ "chunk:20261:0:prop2:1": {
+  "count": 668,
+  "hash": 1147507713,
+  "id": 76194234283368
+ },
+ "chunk:20261:0:prop3:1": {
+  "count": 508,
+  "hash": 2016731676,
+  "id": 112736667903785
+ },
+ "chunk:20261:0:prop4:1": {
+  "count": 620,
+  "hash": 930172021,
+  "id": 100720647546363
+ },
+ "chunk:20261:1:ground:1": {
+  "count": 528,
+  "hash": 154055563,
+  "id": 82615060082773
+ },
+ "chunk:20261:1:prop1:1": {
+  "count": 500,
+  "hash": 273021888,
+  "id": 87288463094725
+ },
+ "chunk:20261:1:prop2:1": {
+  "count": 332,
+  "hash": 529790775,
+  "id": 112661800856115
+ },
+ "chunk:20261:1:prop3:1": {
+  "count": 684,
+  "hash": 1958929187,
+  "id": 104664012117638
+ },
+ "chunk:20261:1:prop4:1": {
+  "count": 684,
+  "hash": 1386082485,
+  "id": 75416127343760
+ },
+ "chunk:20261:2:ground:1": {
+  "count": 528,
+  "hash": 497749088,
+  "id": 87899657143229
+ },
+ "chunk:20261:2:prop1:1": {
+  "count": 380,
+  "hash": 1787900781,
+  "id": 73187165078785
+ },
+ "chunk:20261:2:prop2:1": {
+  "count": 144,
+  "hash": 1494249812,
+  "id": 129731871356092
+ },
+ "chunk:20261:2:prop3:1": {
+  "count": 840,
+  "hash": 1935268814,
+  "id": 79383752274351
+ },
+ "chunk:20261:2:prop4:1": {
+  "count": 856,
+  "hash": 368877106,
+  "id": 114296528594119
+ },
+ "chunk:20261:3:ground:1": {
+  "count": 528,
+  "hash": 224071830,
+  "id": 83248131293467
+ },
+ "chunk:20261:3:prop1:1": {
+  "count": 328,
+  "hash": 1673490810,
+  "id": 126137653647575
+ },
+ "chunk:20261:3:prop2:1": {
+  "count": 520,
+  "hash": 2087731564,
+  "id": 84674149651406
+ },
+ "chunk:20261:3:prop3:1": {
+  "count": 852,
+  "hash": 224202897,
+  "id": 117019562906397
+ },
+ "chunk:20261:3:prop4:1": {
+  "count": 448,
+  "hash": 1568092004,
+  "id": 88832576367133
+ },
+ "chunk:20261:4:ground:1": {
+  "count": 528,
+  "hash": 1022918613,
+  "id": 92054922392574
+ },
+ "chunk:20261:4:prop1:1": {
+  "count": 332,
+  "hash": 540717075,
+  "id": 104289014271187
+ },
+ "chunk:20261:4:prop2:1": {
+  "count": 72,
+  "hash": 1626569231,
+  "id": 132870790909106
+ },
+ "chunk:20261:4:prop3:1": {
+  "count": 896,
+  "hash": 634043881,
+  "id": 93974457012006
+ },
+ "chunk:20261:4:prop4:1": {
+  "count": 764,
+  "hash": 940585313,
+  "id": 106101545661835
+ },
+ "chunk:20261:5:ground:1": {
+  "count": 528,
+  "hash": 3564601,
+  "id": 136008095490658
+ },
+ "chunk:20261:5:prop1:1": {
+  "count": 240,
+  "hash": 1806627527,
+  "id": 97306069180194
+ },
+ "chunk:20261:5:prop2:1": {
+  "count": 556,
+  "hash": 113084460,
+  "id": 84784264523008
+ },
+ "chunk:20261:5:prop3:1": {
+  "count": 788,
+  "hash": 1136214813,
+  "id": 132120161110796
+ },
+ "chunk:20261:5:prop4:1": {
+  "count": 416,
+  "hash": 108840752,
+  "id": 123651516673617
+ },
+ "chunk:20261:6:ground:1": {
+  "count": 528,
+  "hash": 1235930050,
+  "id": 123881216777355
+ },
+ "chunk:20261:6:prop1:1": {
+  "count": 92,
+  "hash": 1938572764,
+  "id": 125028632748907
+ },
+ "chunk:20261:6:prop2:1": {
+  "count": 260,
+  "hash": 1605381821,
+  "id": 102649224412213
+ },
+ "chunk:20261:6:prop3:1": {
+  "count": 776,
+  "hash": 1209008146,
+  "id": 72496520980040
+ },
+ "chunk:20261:6:prop4:1": {
+  "count": 1132,
+  "hash": 513495186,
+  "id": 137201007037091
+ },
+ "chunk:20261:7:ground:1": {
+  "count": 528,
+  "hash": 1599854413,
+  "id": 119997531345030
+ },
+ "chunk:20261:7:prop1:1": {
+  "count": 188,
+  "hash": 215382955,
+  "id": 123831577264190
+ },
+ "chunk:20261:7:prop2:1": {
+  "count": 648,
+  "hash": 1169377494,
+  "id": 127721318569198
+ },
+ "cloud:1": {
+  "count": 120,
+  "hash": 914882878,
+  "id": 89520647769665
+ },
+ "cloud:2": {
+  "count": 120,
+  "hash": 1286885851,
+  "id": 116536521872779
+ },
+ "cloud:3": {
+  "count": 120,
+  "hash": 1389704131,
+  "id": 87491363468979
+ },
+ "cloud:4": {
+  "count": 120,
+  "hash": 1180963513,
+  "id": 101789976637602
+ },
+ "cloud:5": {
+  "count": 120,
+  "hash": 297570637,
+  "id": 115867928752082
+ },
+ "coin": {
+  "count": 80,
+  "hash": 997138879,
+  "id": 107345218357604
+ },
+ "jar:0.2:2.5:1.5:469cff": {
+  "count": 32,
+  "hash": 1130204598,
+  "id": 81066507555946
+ },
+ "jar:0.2:2.5:1.5:5cd660": {
+  "count": 32,
+  "hash": 1658945363,
+  "id": 126626230398142
+ },
+ "jar:0.2:2.5:1.5:b262fa": {
+  "count": 32,
+  "hash": 1518558224,
+  "id": 120548696325957
+ },
+ "jar:0.2:2.5:1.5:c6ccd6": {
+  "count": 32,
+  "hash": 193159667,
+  "id": 121013621571214
+ },
+ "jar:0.2:2.5:1.5:ffc42c": {
+  "count": 32,
+  "hash": 1775688495,
+  "id": 137337565118090
+ },
+ "jar:0:3.2:1.75:d2f0ff": {
+  "count": 32,
+  "hash": 112177115,
+  "id": 75220969565655
+ },
+ "jar:3.2:3.55:1.35:aad6ec": {
+  "count": 32,
+  "hash": 2048354392,
+  "id": 123873260955689
+ },
+ "jar:3.55:4.2:1.6:46e8c8": {
+  "count": 32,
+  "hash": 281379021,
+  "id": 94961840774713
+ },
+ "jar:3.55:4.2:1.6:965cdc": {
+  "count": 32,
+  "hash": 1833347466,
+  "id": 89031147202452
+ },
+ "jar:3.55:4.2:1.6:be7a48": {
+  "count": 32,
+  "hash": 577566968,
+  "id": 91732592610744
+ },
+ "jar:3.55:4.2:1.6:c4d0e0": {
+  "count": 32,
+  "hash": 1075847766,
+  "id": 104724890340227
+ },
+ "jar:3.55:4.2:1.6:ffc42c": {
+  "count": 32,
+  "hash": 1622213187,
+  "id": 84070153935662
+ },
+ "pet:Antenna Alien:^ ^:0": {
+  "count": 420,
+  "hash": 2143189778,
+  "id": 99616991644242
+ },
+ "pet:Antenna AlienBouncer:^ ^:0": {
+  "count": 420,
+  "hash": 1899696633,
+  "id": 112095472458246
+ },
+ "pet:Antenna AlienSpitter:^ ^:0": {
+  "count": 420,
+  "hash": 183942307,
+  "id": 73017905446376
+ },
+ "pet:Beacon Alien:^ ^:0": {
+  "count": 392,
+  "hash": 1046881232,
+  "id": 86751465754748
+ },
+ "pet:Beacon AlienBouncer:^ ^:0": {
+  "count": 392,
+  "hash": 859144098,
+  "id": 129801054873350
+ },
+ "pet:Beacon AlienSpitter:^ ^:0": {
+  "count": 392,
+  "hash": 1439674097,
+  "id": 137511557119703
+ },
+ "pet:Blossom Slime:^ ^:0": {
+  "count": 390,
+  "hash": 1069711667,
+  "id": 83808235126532
+ },
+ "pet:Blossom SlimeBouncer:^ ^:0": {
+  "count": 390,
+  "hash": 379476541,
+  "id": 99930854010893
+ },
+ "pet:Blossom SlimeSpitter:^ ^:0": {
+  "count": 390,
+  "hash": 122245122,
+  "id": 127673749824846
+ },
+ "pet:Bog Slime:^ ^:0": {
+  "count": 300,
+  "hash": 656868722,
+  "id": 79257157952284
+ },
+ "pet:Bog SlimeBouncer:^ ^:0": {
+  "count": 300,
+  "hash": 1454632588,
+  "id": 86136898498340
+ },
+ "pet:Bog SlimeSpitter:^ ^:0": {
+  "count": 300,
+  "hash": 2022046650,
+  "id": 95350271821900
+ },
+ "pet:Brain Alien:^ ^:0": {
+  "count": 400,
+  "hash": 1951280179,
+  "id": 135937913536122
+ },
+ "pet:Brain AlienBouncer:^ ^:0": {
+  "count": 400,
+  "hash": 1652892274,
+  "id": 133664903530324
+ },
+ "pet:Brain AlienSpitter:^ ^:0": {
+  "count": 400,
+  "hash": 349282079,
+  "id": 77432392651956
+ },
+ "pet:Cactus Slime:^ ^:0": {
+  "count": 320,
+  "hash": 1024192615,
+  "id": 76955945788809
+ },
+ "pet:Cactus SlimeBouncer:^ ^:0": {
+  "count": 320,
+  "hash": 742978422,
+  "id": 124590928521817
+ },
+ "pet:Cactus SlimeSpitter:^ ^:0": {
+  "count": 320,
+  "hash": 1430247045,
+  "id": 105282696901431
+ },
+ "pet:Crystal Slime:^ ^:0": {
+  "count": 310,
+  "hash": 663568068,
+  "id": 122189672872497
+ },
+ "pet:Crystal SlimeBouncer:^ ^:0": {
+  "count": 310,
+  "hash": 1762489751,
+  "id": 89360876356027
+ },
+ "pet:Crystal SlimeSpitter:^ ^:0": {
+  "count": 310,
+  "hash": 196190309,
+  "id": 96673265686583
+ },
+ "pet:Ember Slime:^ ^:0": {
+  "count": 328,
+  "hash": 1682971804,
+  "id": 111135205412943
+ },
+ "pet:Ember SlimeBouncer:^ ^:0": {
+  "count": 328,
+  "hash": 209360848,
+  "id": 81887542117429
+ },
+ "pet:Ember SlimeSpitter:^ ^:0": {
+  "count": 328,
+  "hash": 672665916,
+  "id": 81922510161690
+ },
+ "pet:Feeler Alien:^ ^:0": {
+  "count": 380,
+  "hash": 398056320,
+  "id": 136842222831052
+ },
+ "pet:Feeler AlienBouncer:^ ^:0": {
+  "count": 380,
+  "hash": 54891210,
+  "id": 80513136610485
+ },
+ "pet:Feeler AlienSpitter:^ ^:0": {
+  "count": 380,
+  "hash": 182993977,
+  "id": 128151669923398
+ },
+ "pet:Fin Alien:^ ^:0": {
+  "count": 268,
+  "hash": 1736331394,
+  "id": 123197175067561
+ },
+ "pet:Fin AlienBouncer:^ ^:0": {
+  "count": 268,
+  "hash": 1655412333,
+  "id": 129328515989269
+ },
+ "pet:Fin AlienSpitter:^ ^:0": {
+  "count": 268,
+  "hash": 1061351225,
+  "id": 136746835082176
+ },
+ "pet:Frost Invader:^ ^:0": {
+  "count": 276,
+  "hash": 386612177,
+  "id": 95969514025024
+ },
+ "pet:Frost InvaderBouncer:^ ^:0": {
+  "count": 276,
+  "hash": 1408147720,
+  "id": 85135085001915
+ },
+ "pet:Frost InvaderSpitter:^ ^:0": {
+  "count": 276,
+  "hash": 933450295,
+  "id": 94780042078652
+ },
+ "pet:Frost Slime:^ ^:0": {
+  "count": 272,
+  "hash": 366083724,
+  "id": 122625858674793
+ },
+ "pet:Frost SlimeBouncer:^ ^:0": {
+  "count": 272,
+  "hash": 1625386757,
+  "id": 91549502616034
+ },
+ "pet:Frost SlimeSpitter:^ ^:0": {
+  "count": 272,
+  "hash": 2145122350,
+  "id": 83213673139496
+ },
+ "pet:Geode Slime:^ ^:0": {
+  "count": 310,
+  "hash": 1420045221,
+  "id": 111258919283022
+ },
+ "pet:Geode SlimeBouncer:^ ^:0": {
+  "count": 310,
+  "hash": 813519102,
+  "id": 135269279640199
+ },
+ "pet:Geode SlimeSpitter:^ ^:0": {
+  "count": 310,
+  "hash": 810626102,
+  "id": 116896269625365
+ },
+ "pet:Gummy Slime:^ ^:0": {
+  "count": 364,
+  "hash": 235550580,
+  "id": 93598324018375
+ },
+ "pet:Gummy SlimeBouncer:^ ^:0": {
+  "count": 364,
+  "hash": 1054794929,
+  "id": 90261986027086
+ },
+ "pet:Gummy SlimeSpitter:^ ^:0": {
+  "count": 364,
+  "hash": 63073097,
+  "id": 132246978492841
+ },
+ "pet:Leaf Slime:^ ^:0": {
+  "count": 260,
+  "hash": 440532485,
+  "id": 88389191244191
+ },
+ "pet:Leaf SlimeBouncer:^ ^:0": {
+  "count": 260,
+  "hash": 324800342,
+  "id": 112869403838976
+ },
+ "pet:Leaf SlimeSpitter:^ ^:0": {
+  "count": 260,
+  "hash": 1875799948,
+  "id": 140659375542026
+ },
+ "pet:Magma Invader:^ ^:0": {
+  "count": 316,
+  "hash": 490314961,
+  "id": 92083637393471
+ },
+ "pet:Magma InvaderBouncer:^ ^:0": {
+  "count": 316,
+  "hash": 1289019854,
+  "id": 86350877599933
+ },
+ "pet:Magma InvaderSpitter:^ ^:0": {
+  "count": 316,
+  "hash": 801919542,
+  "id": 116632213684943
+ },
+ "pet:Moon Martian:^ ^:0": {
+  "count": 380,
+  "hash": 998926169,
+  "id": 90558568159373
+ },
+ "pet:Moon MartianBouncer:^ ^:0": {
+  "count": 380,
+  "hash": 1900871760,
+  "id": 88592427468567
+ },
+ "pet:Moon MartianSpitter:^ ^:0": {
+  "count": 380,
+  "hash": 1655512214,
+  "id": 123138262853620
+ },
+ "pet:Prism Being:^ ^:0": {
+  "count": 300,
+  "hash": 1612572992,
+  "id": 79432113031635
+ },
+ "pet:Prism BeingBouncer:^ ^:0": {
+  "count": 300,
+  "hash": 1334032693,
+  "id": 102884443546756
+ },
+ "pet:Prism BeingSpitter:^ ^:0": {
+  "count": 300,
+  "hash": 1501662024,
+  "id": 97579037577912
+ },
+ "pet:Ringed Alien:^ ^:0": {
+  "count": 676,
+  "hash": 2057513284,
+  "id": 121141378315000
+ },
+ "pet:Ringed AlienBouncer:^ ^:0": {
+  "count": 676,
+  "hash": 1845752093,
+  "id": 121642989832074
+ },
+ "pet:Ringed AlienSpitter:^ ^:0": {
+  "count": 676,
+  "hash": 48704837,
+  "id": 101348473905916
+ },
+ "pet:Saucer Alien:^ ^:0": {
+  "count": 500,
+  "hash": 1282181021,
+  "id": 71302134613297
+ },
+ "pet:Saucer AlienBouncer:^ ^:0": {
+  "count": 500,
+  "hash": 776196571,
+  "id": 71525743676615
+ },
+ "pet:Saucer AlienSpitter:^ ^:0": {
+  "count": 500,
+  "hash": 1314174793,
+  "id": 81708428863779
+ },
+ "pet:Shroom Slime:^ ^:0": {
+  "count": 272,
+  "hash": 2040774573,
+  "id": 78668974436333
+ },
+ "pet:Shroom SlimeBouncer:^ ^:0": {
+  "count": 272,
+  "hash": 920302369,
+  "id": 106684725750279
+ },
+ "pet:Shroom SlimeSpitter:^ ^:0": {
+  "count": 272,
+  "hash": 382445305,
+  "id": 122291889738142
+ },
+ "pet:Spore Slime:^ ^:0": {
+  "count": 272,
+  "hash": 1424329983,
+  "id": 109800398446649
+ },
+ "pet:Spore SlimeBouncer:^ ^:0": {
+  "count": 272,
+  "hash": 1329738319,
+  "id": 99420605515400
+ },
+ "pet:Spore SlimeSpitter:^ ^:0": {
+  "count": 272,
+  "hash": 1425835586,
+  "id": 90145451295829
+ },
+ "pet:Sprout Slime:^ ^:0": {
+  "count": 288,
+  "hash": 542592984,
+  "id": 79619863753248
+ },
+ "pet:Sprout SlimeBouncer:^ ^:0": {
+  "count": 288,
+  "hash": 692661663,
+  "id": 138927069904235
+ },
+ "pet:Sprout SlimeSpitter:^ ^:0": {
+  "count": 288,
+  "hash": 358919365,
+  "id": 97317613971243
+ },
+ "pet:Stalk Alien:^ ^:0": {
+  "count": 440,
+  "hash": 196463046,
+  "id": 139684199934613
+ },
+ "pet:Stalk AlienBouncer:^ ^:0": {
+  "count": 440,
+  "hash": 571083555,
+  "id": 73691823239120
+ },
+ "pet:Stalk AlienSpitter:^ ^:0": {
+  "count": 440,
+  "hash": 1060807941,
+  "id": 76225539928693
+ },
+ "pet:Starfish Slime:^ ^:0": {
+  "count": 280,
+  "hash": 574710030,
+  "id": 110715941421821
+ },
+ "pet:Starfish SlimeBouncer:^ ^:0": {
+  "count": 280,
+  "hash": 441856382,
+  "id": 104117680690292
+ },
+ "pet:Starfish SlimeSpitter:^ ^:0": {
+  "count": 280,
+  "hash": 1034659310,
+  "id": 117880565464062
+ },
+ "pet:Toxic Mutant:^ ^:0": {
+  "count": 376,
+  "hash": 931604349,
+  "id": 121314418466701
+ },
+ "pet:Toxic MutantBouncer:^ ^:0": {
+  "count": 376,
+  "hash": 2096054712,
+  "id": 125715604828856
+ },
+ "pet:Toxic MutantSpitter:^ ^:0": {
+  "count": 376,
+  "hash": 1538953230,
+  "id": 88134769275314
+ },
+ "rocket": {
+  "count": 312,
+  "hash": 1856809472,
+  "id": 89847178076535
+ },
+ "shard": {
+  "count": 8,
+  "hash": 163430318,
+  "id": 99158978895814
+ },
+ "slime:Aquaris1:1:0": {
+  "count": 356,
+  "hash": 659444349,
+  "id": 132147022822504
+ },
+ "slime:Autumn1:1:0": {
+  "count": 240,
+  "hash": 566604510,
+  "id": 137149316016389
+ },
+ "slime:Beach1:1:0": {
+  "count": 260,
+  "hash": 1986930312,
+  "id": 112829224048442
+ },
+ "slime:CandyLand1:1:0": {
+  "count": 344,
+  "hash": 1817734570,
+  "id": 108379007106655
+ },
+ "slime:CherryBlossom1:1:0": {
+  "count": 370,
+  "hash": 1777603281,
+  "id": 108358634411540
+ },
+ "slime:CrystalCaves1:1:0": {
+  "count": 290,
+  "hash": 1582905578,
+  "id": 77721068056895
+ },
+ "slime:Desert1:1:0": {
+  "count": 300,
+  "hash": 1672239778,
+  "id": 126212112156381
+ },
+ "slime:Forest1:1:0": {
+  "count": 252,
+  "hash": 1726572632,
+  "id": 94648062044524
+ },
+ "slime:Glacion1:1:0": {
+  "count": 436,
+  "hash": 1672024296,
+  "id": 111842767654784
+ },
+ "slime:Junglon1:1:0": {
+  "count": 528,
+  "hash": 531720663,
+  "id": 113955992737442
+ },
+ "slime:Lunaris1:1:0": {
+  "count": 468,
+  "hash": 279331390,
+  "id": 77311462081017
+ },
+ "slime:Meadow1:1:0": {
+  "count": 268,
+  "hash": 627539566,
+  "id": 75629732839895
+ },
+ "slime:MushroomGrove1:1:0": {
+  "count": 252,
+  "hash": 1613306968,
+  "id": 118915273651954
+ },
+ "slime:Nebulon1:1:0": {
+  "count": 540,
+  "hash": 1136354939,
+  "id": 129300427623247
+ },
+ "slime:Peaks1:1:0": {
+  "count": 290,
+  "hash": 1487895461,
+  "id": 140333298749722
+ },
+ "slime:Prisma1:1:0": {
+  "count": 460,
+  "hash": 567655943,
+  "id": 106540224171182
+ },
+ "slime:Pyron1:1:0": {
+  "count": 356,
+  "hash": 1568399903,
+  "id": 118228956233461
+ },
+ "slime:Rosalia1:1:0": {
+  "count": 468,
+  "hash": 2047426517,
+  "id": 90695417883073
+ },
+ "slime:Rustara1:1:0": {
+  "count": 372,
+  "hash": 2040831708,
+  "id": 91745332715042
+ },
+ "slime:Saturnia1:1:0": {
+  "count": 656,
+  "hash": 280145571,
+  "id": 117724810309704
+ },
+ "slime:Snowfield1:1:0": {
+  "count": 252,
+  "hash": 621146126,
+  "id": 115842393729174
+ },
+ "slime:Sporus1:1:0": {
+  "count": 488,
+  "hash": 619304584,
+  "id": 126874678442084
+ },
+ "slime:Swamp1:1:0": {
+  "count": 280,
+  "hash": 1505195638,
+  "id": 110046206547942
+ },
+ "slime:Toxis1:1:0": {
+  "count": 476,
+  "hash": 1644037502,
+  "id": 117221504236046
+ },
+ "slime:Verdara1:1:0": {
+  "count": 520,
+  "hash": 584294348,
+  "id": 116364767025964
+ },
+ "slime:Volcano1:1:0": {
+  "count": 308,
+  "hash": 942312238,
+  "id": 126942827437084
+ }
+}
