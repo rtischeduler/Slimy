@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local UserInputService = game:GetService("UserInputService")
 
 local PolyArt = require(ReplicatedStorage:WaitForChild("UI"):WaitForChild("PolyArt"))
@@ -852,6 +853,30 @@ local function count()
 end
 player:GetAttributeChangedSignal("Rebirths"):Connect(count)
 count()
+
+do
+	local pass = theme("button", art("ImageButton", counter, panelImage(56, 56, BASE, 14, 61), BASE, {
+		Name = "DoubleCoinsBuy",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromOffset(-8, 0),
+		Size = UDim2.fromOffset(56, 56),
+		AutoButtonColor = false,
+	}))
+	art("ImageLabel", pass, coinImage, rgb(255, 206, 62), {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.42),
+		Size = UDim2.fromOffset(34, 34),
+	})
+	text(pass, "2x", UDim2.fromOffset(52, 22), UDim2.new(0.5, 0, 1, -10), 20, rgb(255, 224, 80))
+	pass.Activated:Connect(function()
+		MarketplaceService:PromptGamePassPurchase(player, 2133077435)
+	end)
+	local function owned()
+		pass.Visible = player:GetAttribute("DoubleCoins") ~= true
+	end
+	player:GetAttributeChangedSignal("DoubleCoins"):Connect(owned)
+	owned()
+end
 
 openMenu = function(name)
 	if opened ~= name then
